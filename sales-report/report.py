@@ -95,6 +95,8 @@ closed = json.load(open(D + 'closed_profit.json')) if os.path.exists(D + 'closed
 closed_ok = [c for c in closed if c.get('cost_basis') == 'actual' and not c.get('profit_missing') and (c.get('net_revenue') or c.get('contract_amount'))]
 closed_skip = len(closed) - len(closed_ok)
 for c in closed_ok:
+    _rv = c.get('net_revenue') or c.get('contract_amount') or 0
+    c['_m'] = 100 * (c.get('gross_profit') or 0) / _rv if _rv else 0   # computed: EaveSide's margin_pct floors losses at 0
     if c['rep'] not in SALES_SET: continue
     rv = c.get('net_revenue') or c.get('contract_amount') or 0
     rep[c['rep']]['m_rev'] += rv; rep[c['rep']]['m_gp'] += c.get('gross_profit') or 0
@@ -425,10 +427,10 @@ for o in OFFICES:
         coach_mgr = (f'<div class="coach"><div class="ch">Coaching — what to talk about</div><ol>' + ''.join(f'<li>{c}</li>' for c in coach) + '</ol></div>') if coach else ''
         coach_rep = (f'<div class="coach"><div class="ch">Your focus this week</div><ol>' + ''.join(f'<li>{c}</li>' for c in focus) + '</ol></div>') if focus else '<div class="coach"><div class="ch">Your focus this week</div><p>Keep it up: no open items this week.</p></div>'
         pg.append('@@COACH@@')
-        lowm = sorted([c for c in closed_ok if c['rep'] == r and (c.get('margin_pct') or 0) < 30], key=lambda c: c.get('margin_pct') or 0)
+        lowm = sorted([c for c in closed_ok if c['rep'] == r and c['_m'] < 30], key=lambda c: c['_m'])
         if lowm:
             rows = [[f'<a href="{LINK}{c["job_id"]}">{E(c.get("customer_name") or "")}</a>', (c.get('date') or '')[:10], money(c.get('net_revenue') or c.get('contract_amount')), money(c.get('gross_profit')),
-                     f'<span class="red">{c.get("margin_pct") or 0:.0f}%</span>', money(c.get('gross_profit_after_commission'))] for c in lowm]
+                     f'<span class="red">{c["_m"]:.0f}%</span>', money(c.get('gross_profit_after_commission'))] for c in lowm]
             pg.append('<h3>Closed jobs under 30% margin (last 90 days)</h3>' + table(['Customer', 'Installed', 'Revenue', 'Gross profit', 'Margin', 'Profit after comm.'], rows, num=(2, 3, 4, 5)))
         if nsub_by[r]:
             rows = [[f'<a href="{LINK}{j["job_id"]}">{E(j.get("customer_name") or "")}</a>', E(j.get('address') or ''), j.get('signed_on') or '', f'{(TODAY - dt.date.fromisoformat(j["signed_on"][:10])).days}' if j.get('signed_on') else '', money(j.get('contract_amount'))] for j in sorted(nsub_by[r], key=lambda j: -(j.get('contract_amount') or 0))]
