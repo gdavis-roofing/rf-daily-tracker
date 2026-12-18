@@ -47,9 +47,15 @@ Keep appointments that have a job_id and are not cancelled. Skip test customers 
 Write an array of `{job_id, customer_name, city, appt_date, appt_time, appt_title, rep, has_note_after, has_photo_after, has_estimate, last_update_at, errors}`.
 
 ## Talking points: talk.json (written by the run, optional)
-Format: `{"top5": "<h2>Top 5 for George &amp; Rick today</h2><ol>…</ol>", "talk": {"Kansas City": "<h3>Talking points</h3><ul>…</ul>", ...}}`.
+Format:
+`{"top5": "<h2>Top 5 for George &amp; Rick today</h2><ol>…</ol>", "office": {"Kansas City": "<ul>…</ul>", ...}, "reps": {"<rep name exactly as in SALES>": {"good": [...], "bad": [...], "coach": [...]}}}`
 
-The office keys are Kansas City, Joplin, Fort Smith, Mena, St Louis, Wichita, Commercial and Office?. Run report.py once to get rep_metrics.json. Then write talk.json and run report.py again.
+report.py already writes the numbers-driven "Going well" and "Needs attention" bullets, and default coaching, on every rep page. Use talk.json only for specifics the numbers can't show:
+- named jobs, customers and $
+- what get_job_activity shows
+- the exact question to ask
+
+Don't repeat a bullet report.py already writes. Custom coaching is listed first, and each rep shows at most 5 coaching items. Run report.py once to get rep_metrics.json, then write talk.json and run it again.
 
 ## PDF
 ```

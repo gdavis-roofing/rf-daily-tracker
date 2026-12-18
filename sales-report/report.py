@@ -82,6 +82,8 @@ for s in sold:
     for name, a, b in PERIODS:
         if a <= s['_d'] <= b:
             rep[r][name] += s['_amt']; rep[r][name + '#'] += 1
+        if ly(a) <= s['_d'] <= ly(b):
+            rep[r][name + '_ly'] += s['_amt']
     if MO0 <= s['_d'] <= TODAY:
         rep[r]['mtd_ins' if s['_ins'] else 'mtd_ret'] += s['_amt']
     if YR0 <= s['_d'] <= TODAY:
@@ -225,6 +227,17 @@ ol { margin: 4px 0 4px 16px; padding: 0; } li { margin-bottom: 4px; }
 .pb { page-break-before: always; }
 a { color: #0b3d91; text-decoration: none; }
 .small { font-size: 8.5px; color: #555; }
+.band { background: #0b3d91; color: #fff; font-size: 16px; font-weight: bold; padding: 6px 10px; border-radius: 4px; margin: 0 0 6px; }
+.bandsub { font-size: 11px; font-weight: normal; opacity: .85; margin-left: 8px; }
+table.stats td { border: 1px solid #d6dbe4; padding: 5px 7px; width: 16.6%; }
+table.stats .l { color: #555; font-size: 8.5px; text-transform: uppercase; }
+table.stats .sv { font-size: 11.5px; font-weight: bold; margin: 2px 0; }
+table.gb { table-layout: fixed; } table.gb td { width: 50%; border: none; padding: 6px 8px; }
+table.gb td.g { background: #eef8f0; border-left: 4px solid #1b7a2d; } table.gb td.b { background: #fdf0f0; border-left: 4px solid #c00; }
+.gh { color: #1b7a2d; font-weight: bold; font-size: 11px; } .bh { color: #c00; font-weight: bold; font-size: 11px; }
+table.gb ul { margin: 4px 0 0 14px; padding: 0; } table.gb li { margin-bottom: 3px; }
+.coach { background: #fff8e6; border-left: 4px solid #e0a100; padding: 6px 10px; margin: 4px 0 8px; }
+.ch { font-weight: bold; font-size: 11px; color: #8a5a00; }
 '''
 
 def short(n):
@@ -243,6 +256,7 @@ def table(head, rows, num=()):
 def chg(cur, last):
     if not last: return '<span class="mut">no prior-year data</span>'
     p = round(100 * (cur - last) / last)
+    if abs(p) > 300: return f'<span class="mut">vs {money(last, True)} last year</span>'
     c = 'grn' if p >= 0 else 'red'
     return f'<span class="{c}">{"+" if p >= 0 else ""}{p}%</span> vs {money(last, True)} last year'
 
@@ -270,63 +284,159 @@ for i, r in enumerate(lb, 1):
     rows.append([i, E(short(r)), office(r), money(x['Month to date']), int(x['Month to date#']), money(x['Year to date']), int(x['Year to date#']), f'{round(100*mix)}% / {100-round(100*mix)}%'])
 out.append('<h2>Leaderboard — month to date</h2>' + table(['#', 'Rep', 'Office', 'MTD $', 'Jobs', 'YTD $', 'Jobs', 'YTD ins / retail'], rows, num=(0, 3, 4, 5, 6)))
 
-# ---------- office pages ----------
+# ---------- office overview + rep pages ----------
+def cr_val(x): return round(100 * x['won'] / x['ran']) if x['ran'] else None
 def cr_cell(x):
     if not x['ran']: return '<span class="mut">—</span>'
-    p = round(100 * x['won'] / x['ran'])
-    s = f'{p}% <span class="small">({int(x["won"])}/{int(x["ran"])})</span>'
+    s = f'{cr_val(x)}% <span class="small">({int(x["won"])}/{int(x["ran"])})</span>'
     return f'<span class="mut">{s} low vol</span>' if x['ran'] < 5 else s
-def stl_cell(x):
+def stl_med(x):
     v = x.get('stl') if isinstance(x.get('stl'), list) else None
-    if not v: return '<span class="mut">—</span>'
-    m = statistics.median(v)
-    t = f'{m:.0f} min' if m < 120 else f'{m/60:.1f} hr'
-    return f'<span class="{"red" if m > 60 else ("amb" if m > 15 else "")}">{t}</span>'
+    return statistics.median(v) if v else None
+def fmt_min(m): return f'{m:.0f} min' if m < 120 else f'{m/60:.1f} hr'
+def stl_cell(x):
+    m = stl_med(x)
+    if m is None: return '<span class="mut">—</span>'
+    return f'<span class="{"red" if m > 60 else ("amb" if m > 15 else "")}">{fmt_min(m)}</span>'
 def pct_cls(p): return 'red' if p >= 70 else ('amb' if p >= 40 else '')
+def marg(x): return (100 * x['m_gp'] / x['m_rev']) if x['m_rev'] else None
+def nfail(x): return int(x['ns_none'] + x['ns_over'] + x['ns_nodate'])
+def pfail(x): return round(100 * nfail(x) / x['open']) if x['open'] else 0
+def pct_chg(c, l): return round(100 * (c - l) / l) if l else None
 
 team_cr = round(100 * cr_team[1] / cr_team[0]) if cr_team[0] else 0
+t_rev = sum(rep[r]['m_rev'] for r in SALES); t_gp = sum(rep[r]['m_gp'] for r in SALES)
+team_m = 100 * t_gp / t_rev if t_rev else 0
+mtd_rank = {r: i for i, r in enumerate(sorted([r for r in SALES if rep[r]['Month to date']], key=lambda r: -rep[r]['Month to date']), 1)}
+leads_by = collections.defaultdict(list)
+for l in sl: leads_by[l['rep']].append(l)
+inv_by = collections.defaultdict(list)
+for i in ar_sales: inv_by[i['rep']].append(i)
+noup_by = collections.defaultdict(list)
+for a in noup: noup_by[a.get('rep')].append(a)
+nsub_by = collections.defaultdict(list)
+for j in nsub: nsub_by[j['rep']].append(j)
+fl = [l for l in sl if l['_fail']]
+T = json.load(open(D + 'talk.json')) if os.path.exists(D + 'talk.json') else {}
+T_OFF = T.get('office') or T.get('talk') or {}
+T_REP = T.get('reps') or {}
+
+def auto_points(r):
+    x = rep[r]; good, bad, coach = [], [], []
+    mtd, ytd = x['Month to date'], x['Year to date']; ly_ytd = x['Year to date_ly']
+    cr = cr_val(x); m = marg(x); sm = stl_med(x)
+    if mtd and mtd_rank.get(r, 99) <= 5: good.append(f'#{mtd_rank[r]} in the company this month: {money(mtd)} on {int(x["Month to date#"])} job(s).')
+    elif mtd >= 10000: good.append(f'{money(mtd)} sold this month ({int(x["Month to date#"])} job(s)).')
+    pc = pct_chg(ytd, ly_ytd)
+    if pc is not None and 10 <= pc <= 300 and ytd > 50000: good.append(f'Year to date {money(ytd)}, up {pc}% on last year ({money(ly_ytd, True)}).')
+    if cr is not None and x['ran'] >= 5 and cr >= team_cr + 10: good.append(f'Close rate {cr}% ({int(x["won"])} of {int(x["ran"])}) vs team {team_cr}%.')
+    if m is not None and m >= team_m + 5 and x['m_rev'] > 20000: good.append(f'Margin {m:.0f}% on the last 90 days of sales (team {team_m:.0f}%).')
+    if x['open'] >= 3 and pfail(x) <= 20: good.append(f'Clean pipeline: {nfail(x)} of {int(x["open"])} open leads missing a dated next step.')
+    if sm is not None and sm <= 15 and len(x['stl']) >= 3: good.append(f'Fast to the lead: median {fmt_min(sm)} to first contact.')
+    if x['ar'] and not x['ar_30']: good.append(f'No AR over 30 days ({money(x["ar"])} open, all current).')
+
+    if x['nsub']:
+        js = nsub_by[r]; old = max((TODAY - dt.date.fromisoformat(j['signed_on'][:10])).days for j in js if j.get('signed_on')) if any(j.get('signed_on') for j in js) else 0
+        bad.append(f'<b>{money(x["nsub$"])} signed but not submitted</b> ({int(x["nsub"])} job(s), oldest {old} days).')
+        coach.append('Submit the signed jobs today; it doesn\'t count until it\'s approved. Ask what\'s holding each one.')
+    if x['ar_30']: bad.append(f'<b>{money(x["ar_30$"])} over 30 days past due</b> ({int(x["ar_30"])} invoice(s)).')
+    if x['ar_zero']: bad.append(f'{int(x["ar_zero"])} invoice(s) with $0 collected ({money(x["ar_zero$"])}).')
+    if x['ar_30'] or x['ar_zero']: coach.append('Get a payment date on every invoice in red below; the rep owns the collection conversation with the homeowner.')
+    if cr is not None and x['ran'] >= 10 and cr <= team_cr - 10:
+        bad.append(f'Close rate {cr}% ({int(x["won"])} of {int(x["ran"])}) vs team {team_cr}%.')
+        coach.append('Review the last 3 proposals that didn\'t sign together (price, scope, who was at the table, follow-up). Consider a ride-along on the next appointment.')
+    if x['open'] >= 3 and pfail(x) >= 40:
+        bad.append(f'{nfail(x)} of {int(x["open"])} open leads have no next step or an overdue one ({pfail(x)}%).')
+        coach.append('Every open lead needs a dated next step in EaveSide. Have them clean the list below before end of week.')
+    if x['noupdate']:
+        bad.append(f'{int(x["noupdate"])} appointment(s) in the last 2 weeks with no notes, photos or estimate.')
+        coach.append('After every appointment: notes + photos + estimate the same day.')
+    if sm is not None and sm > 60 and len(x['stl']) >= 3: bad.append(f'Slow to first contact: median {fmt_min(sm)} (goal: under 15 min).')
+    if x['nocontact30'] >= 3: bad.append(f'{int(x["nocontact30"])} of {int(x["new30"])} new leads (30 days) have no call/text/email logged.')
+    if (sm is not None and sm > 60) or x['nocontact30'] >= 3: coach.append('Call new leads within 15 minutes and log it (door-knock leads: log the visit).')
+    if not mtd and month_pct > 33 and (x['open'] or ytd): bad.append(f'No sales yet this month ({month_pct}% of the month gone).')
+    if pc is not None and pc <= -20 and ly_ytd > 50000: bad.append(f'Year to date {money(ytd)}, down {-pc}% on last year ({money(ly_ytd, True)}).')
+    if m is not None and m < team_m - 7 and x['m_rev'] > 20000: bad.append(f'Margin {m:.0f}% vs team {team_m:.0f}%. Check discounting.')
+    if x['jumbo']: bad.append(f'{int(x["jumbo"])} lead(s) valued at $1M+, likely a data error; verify.')
+    if x['props'] and cr:
+        coach.append(f'Pipeline: {int(x["props"])} open proposal(s) worth {money(x["props$"])}; at their close rate that\'s about {money(x["props$"]*cr/100)}. Ask which ones sign this month.')
+    return good, bad, coach
+
+def ul(items, cls=''): return '<ul>' + ''.join(f'<li>{i}</li>' for i in items) + '</ul>' if items else '<p class="mut">—</p>'
+
 for o in OFFICES:
     reps_o = [r for r in SALES if office(r) == o and (rep[r]['open'] or rep[r]['Year to date'] or rep[r]['ar'])]
     if not reps_o: continue
-    out.append(f'<div class="pb"></div><h2>{o}</h2>')
-    om = sum(rep[r]['Month to date'] for r in reps_o); oy = sum(rep[r]['Year to date'] for r in reps_o)
+    reps_o.sort(key=lambda r: (-rep[r]['Month to date'], -rep[r]['Year to date']))
+    om = sum(rep[r]['Month to date'] for r in reps_o); oy = sum(rep[r]['Year to date'] for r in reps_o); oly = sum(rep[r]['Year to date_ly'] for r in reps_o)
     oar = sum(rep[r]['ar'] for r in reps_o); o30 = sum(rep[r]['ar_30$'] for r in reps_o)
-    out.append(f'<div class="small">Office: MTD {money(om)} · YTD {money(oy)} · AR {money(oar)} · over 30 days <span class="red">{money(o30)}</span></div>')
-    # sales table
+    ons = sum(rep[r]['nsub$'] for r in reps_o); ofl = sum(nfail(rep[r]) for r in reps_o); oop = sum(rep[r]['open'] for r in reps_o)
+    out.append(f'<div class="pb"></div><div class="band">{o} — office overview</div>')
+    out.append('<div class="kpis">' + ''.join(f'<div class="kpi"><div class="l">{a}</div><div class="v">{b}</div><div class="c">{c}</div></div>' for a, b, c in [
+        ('Month to date', money(om, True), f'{sum(int(rep[r]["Month to date#"]) for r in reps_o)} jobs'),
+        ('Year to date', money(oy, True), chg(oy, oly)),
+        ('AR open', money(oar, True), f'<span class="red">{money(o30, True)}</span> over 30 days'),
+        ('Signed, not submitted', money(ons, True), f'{sum(int(rep[r]["nsub"]) for r in reps_o)} jobs'),
+        ('Leads failing next step', f'{ofl} / {int(oop)}', f'{round(100*ofl/oop) if oop else 0}% of open leads')]) + '</div>')
     rows = []
-    for r in sorted(reps_o, key=lambda r: -rep[r]['Month to date']):
-        x = rep[r]; mtd = x['Month to date']
-        mix = (x['mtd_ins'] / mtd) if mtd else None
-        marg = (100 * x['m_gp'] / x['m_rev']) if x['m_rev'] else None
-        exp = x['props$'] * (x['won'] / x['ran']) if x['ran'] else None
-        rows.append([E(short(r)), money(x['Yesterday']) if x['Yesterday'] else '—', money(x['Week to date']) if x['Week to date'] else '—', money(mtd) if mtd else '—', money(x['Year to date']),
-                     ('—' if mix is None else f'{round(100*mix)}/{100-round(100*mix)}'), cr_cell(x), ('—' if marg is None else f'{marg:.0f}%'),
-                     f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', money(exp, True) if exp else '—', stl_cell(x)])
-    out.append('<h3>Sales</h3>' + table(['Rep', 'Yesterday', 'WTD', 'MTD', 'YTD', 'MTD ins/ret %', 'Close rate (90d)', 'Margin (90d)', 'Open proposals', 'Expected from props', 'Speed to lead'], rows, num=(1, 2, 3, 4, 8, 9)))
-    # AR + activity table
-    rows = []
-    for r in sorted(reps_o, key=lambda r: -rep[r]['ar']):
+    for r in reps_o:
         x = rep[r]
-        late = f'<span class="red">{int(x["ar_30"])} · {money(x["ar_30$"])}</span>' if x['ar_30'] else '—'
-        zero = f'<b>{int(x["ar_zero"])} · {money(x["ar_zero$"])}</b>' if x['ar_zero'] else '—'
-        nsp = (x['ns_none'] + x['ns_over'] + x['ns_nodate'])
-        pc = round(100 * nsp / x['open']) if x['open'] else 0
-        rows.append([E(short(r)), money(x['ar']) if x['ar'] else '—', int(x['ar#']) or '—', zero, late,
-                     f'{int(x["nsub"])} · {money(x["nsub$"])}' if x['nsub'] else '—', int(x['open']) or '—', int(x['ns_none']) or '—', int(x['ns_over']) or '—',
-                     f'<span class="{pct_cls(pc)}">{pc}%</span>' if x['open'] else '—', f'<span class="red">{int(x["noupdate"])}</span>' if x['noupdate'] else '—'])
-    out.append('<h3>AR, approvals and follow-up</h3>' + table(['Rep', 'AR balance', 'Invoices', '$0 collected', 'Over 30 days', 'Signed, not submitted', 'Open leads', 'No next step', 'Overdue step', '% failing', 'Appts no update'], rows, num=(1, 2)))
-    # office AR detail
-    oi = sorted([i for i in ar_sales if office(i['rep']) == o], key=lambda i: (-(i.get('days_past_due') or 0)))
-    if oi:
-        rows = []
-        for i in oi:
-            cls = 'cls:redbg' if i['_late'] else 'cls:'
-            dp = i.get('days_past_due') or 0
-            rows.append(([E(short(i['rep'])), E(i.get('invoice_number') or ''), f'<a href="{LINK}{i["job_id"]}">{E(i.get("customer_name") or "")}</a>', (i.get('issue_date') or '')[:10],
-                          money(i['total']), money(i.get('amount_paid')), money(i['balance_due']), f'<span class="red">{dp}</span>' if dp > 30 else (dp or 'current'),
-                          '<b>$0 collected</b>' if i['_zero'] else ''], cls))
-        out.append('<h3>Open invoices (red = over 30 days past due)</h3>' + table(['Rep', 'Invoice', 'Customer', 'Issued', 'Total', 'Paid', 'Balance', 'Days past due', ''], rows, num=(4, 5, 6, 7)))
-    out.append(f'@@TALK:{o}@@')
+        rows.append([f'<b>{E(short(r))}</b>', money(x['Month to date']) if x['Month to date'] else '—', money(x['Year to date']), cr_cell(x),
+                     f'{marg(x):.0f}%' if marg(x) is not None else '—', f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', stl_cell(x),
+                     f'<span class="red">{money(x["ar_30$"], True)}</span>' if x['ar_30'] else '—', money(x['nsub$'], True) if x['nsub'] else '—',
+                     f'<span class="{pct_cls(pfail(x))}">{nfail(x)}/{int(x["open"])}</span>' if x['open'] else '—', f'<span class="red">{int(x["noupdate"])}</span>' if x['noupdate'] else '—'])
+    out.append('<h3>Rep scorecard</h3>' + table(['Rep', 'MTD', 'YTD', 'Close rate (90d)', 'Margin', 'Open proposals', 'Speed to lead', 'AR 30+', 'Not submitted', 'Leads failing', 'Appts no update'], rows, num=(1, 2, 7, 8)))
+    if T_OFF.get(o): out.append('<h3>Office notes</h3>' + T_OFF[o])
+
+    for r in reps_o:
+        x = rep[r]
+        out.append(f'<div class="pb"></div><div class="band">{E(short(r))} <span class="bandsub">{o}</span></div>')
+        tiles = ''
+        for name, _, _ in PERIODS:
+            nm = 'Friday' if name == 'Yesterday' and TODAY.weekday() == 0 else name
+            tiles += f'<div class="kpi"><div class="l">{nm}</div><div class="v">{money(x[name], True) if x[name] else "$0"}</div><div class="c">{int(x[name + "#"])} jobs · {chg(x[name], x[name + "_ly"]) if x[name + "_ly"] else "<span class=mut>none last year</span>"}</div></div>'
+        out.append(f'<div class="kpis">{tiles}</div>')
+        ytd = x['Year to date']; mix = x['ytd_ins'] / ytd if ytd else None
+        cr = cr_val(x); m = marg(x)
+        stats = [('Close rate (90d)', cr_cell(x), f'team {team_cr}%'), ('Margin (90d)', f'{m:.0f}%' if m is not None else '—', f'team {team_m:.0f}%'),
+                 ('Sells (YTD)', f'{round(100*mix)}% ins / {100-round(100*mix)}% retail' if mix is not None else '—', ''),
+                 ('Open proposals', f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', f'expect ≈ {money(x["props$"]*cr/100, True)}' if x['props'] and cr else ''),
+                 ('Speed to lead', stl_cell(x), f'{int(x["new30"])} new leads (30d)'),
+                 ('Open leads', f'{int(x["open"])}', f'<span class="{pct_cls(pfail(x))}">{nfail(x)} failing next step</span>' if x['open'] else '')]
+        out.append('<table class="stats"><tr>' + ''.join(f'<td><div class="l">{a}</div><div class="sv">{b}</div><div class="small">{c}</div></td>' for a, b, c in stats) + '</tr></table>')
+        good, bad, coach = auto_points(r)
+        tr = T_REP.get(r) or T_REP.get(short(r)) or {}
+        good = (tr.get('good') or []) + good; bad = (tr.get('bad') or []) + bad
+        coach = ((tr.get('coach') or []) + coach)[:5]
+        out.append(f'<table class="gb"><tr><td class="g"><div class="gh">✔ Going well</div>{ul(good)}</td><td class="b"><div class="bh">✖ Needs attention</div>{ul(bad)}</td></tr></table>')
+        if coach: out.append(f'<div class="coach"><div class="ch">Coaching — what to talk about</div><ol>' + ''.join(f'<li>{c}</li>' for c in coach) + '</ol></div>')
+        if nsub_by[r]:
+            rows = [[f'<a href="{LINK}{j["job_id"]}">{E(j.get("customer_name") or "")}</a>', E(j.get('address') or ''), j.get('signed_on') or '', f'{(TODAY - dt.date.fromisoformat(j["signed_on"][:10])).days}' if j.get('signed_on') else '', money(j.get('contract_amount'))] for j in sorted(nsub_by[r], key=lambda j: -(j.get('contract_amount') or 0))]
+            out.append('<h3>Signed, not submitted</h3>' + table(['Customer', 'Address', 'Signed', 'Days', 'Contract'], rows, num=(3, 4)))
+        if inv_by[r]:
+            rows = []
+            for i in sorted(inv_by[r], key=lambda i: -(i.get('days_past_due') or 0)):
+                dp = i.get('days_past_due') or 0
+                rows.append(([E(i.get('invoice_number') or ''), f'<a href="{LINK}{i["job_id"]}">{E(i.get("customer_name") or "")}</a>', (i.get('issue_date') or '')[:10], money(i['total']), money(i.get('amount_paid')), money(i['balance_due']),
+                              f'<span class="red">{dp}</span>' if dp > 30 else (dp or 'current'), '<b>$0 collected</b>' if i['_zero'] else ''], 'cls:redbg' if i['_late'] else 'cls:'))
+            out.append(f'<h3>Open invoices — {money(x["ar"])} (red = over 30 days past due)</h3>' + table(['Invoice', 'Customer', 'Issued', 'Total', 'Paid', 'Balance', 'Days past due', ''], rows, num=(3, 4, 5, 6)))
+        if noup_by[r]:
+            rows = [[f'<a href="{LINK}{a["job_id"]}">{E(a.get("customer_name") or "")}</a>', E(a.get('city') or ''), f'{a.get("appt_date")} {a.get("appt_time") or ""}', E((a.get('appt_title') or '')[:40]), (a.get('last_update_at') or '')[:10] or '—'] for a in noup_by[r]]
+            out.append('<h3>Appointments with no notes, photos or estimate (last 14 days)</h3>' + table(['Customer', 'City', 'Appointment', 'Type', 'Last update'], rows))
+        props = sorted([l for l in leads_by[r] if l['status'] == 'proposal_sent'], key=lambda l: -(l.get('value') or 0))
+        if props:
+            rows = [[f'<a href="{LINK}{l["job_id"]}">{E(l.get("customer_name") or "")}</a>', E(l.get('city') or ''), money(l.get('value')) + (' <span class="amb">verify</span>' if (l.get('value') or 0) >= 1_000_000 else ''), (l.get('last_contact_at') or '')[:10] or '—', E(((l.get('next_action') or {}).get('title') or '—')[:40]), ((l.get('next_action') or {}).get('due') or '')[:10] or '—'] for l in props[:12]]
+            out.append(f'<h3>Open proposals{" (top 12 of " + str(len(props)) + ")" if len(props) > 12 else ""}</h3>' + table(['Customer', 'City', 'Value', 'Last touch', 'Next step', 'Due'], rows, num=(2,)))
+        lf = sorted([l for l in leads_by[r] if l['_fail']], key=lambda l: (l['_fail'] != 'NONE', (l.get('next_action') or {}).get('due') or ''))
+        if lf:
+            rows = []
+            for l in lf:
+                na = l.get('next_action') or {}; due = (na.get('due') or '')[:10]
+                prob = 'NONE' if l['_fail'] == 'NONE' else ('NO DATE' if l['_fail'] == 'NO DATE' else f'{(TODAY - dt.date.fromisoformat(due)).days}d late')
+                rows.append([f'<span class="{"red" if l["_fail"]=="NONE" else "amb"}">{prob}</span>', f'<a href="{LINK}{l["job_id"]}">{E(l.get("customer_name") or "")}</a>', E(l.get('city') or ''), E(l.get('status_label') or ''), money(l['value']) if l.get('value') else '', (l.get('last_contact_at') or '')[:10] or '—', E((na.get('title') or '—')[:38])])
+            out.append(f'<h3>Leads with no next step or an overdue one ({len(lf)} of {int(x["open"])})</h3>' + table(['Problem', 'Customer', 'City', 'Status', 'Value', 'Last touch', 'Next step'], rows, num=(4,)))
+        else:
+            out.append('<p class="grn">Every open lead has a dated next step.</p>' if x['open'] else '')
 
 # ---------- lead sources ----------
 rows = []
@@ -334,25 +444,6 @@ for k, v in sorted(src.items(), key=lambda kv: -kv[1][3]):
     if v[0] < 5: continue
     rows.append([E(k), v[0], v[1], v[2], f'{round(100*v[2]/v[1])}%' if v[1] else '—', money(v[3])])
 out.append('<div class="pb"></div><h2>Lead sources (leads created ' + SRC0.strftime('%b %-d') + ' – ' + CR_B.strftime('%b %-d') + ')</h2>' + table(['Source', 'Leads', 'Appts run', 'Sold', 'Close rate', 'Sold $'], rows, num=(1, 2, 3, 4, 5)))
-
-# ---------- appendix: appointments with no update ----------
-rows = [[E(short(a.get('rep') or '')), f'<a href="{LINK}{a["job_id"]}">{E(a.get("customer_name") or "")}</a>', E(a.get('city') or ''), f'{a.get("appt_date")} {a.get("appt_time") or ""}', E((a.get('appt_title') or '')[:40]), (a.get('last_update_at') or '')[:10] or '—'] for a in sorted(noup, key=lambda a: a.get('appt_date') or '')]
-out.append('<h2>Appointments with no notes/photos afterward and no estimate (last 14 days)</h2>' + (table(['Rep', 'Customer', 'City', 'Appointment', 'Type', 'Last update'], rows) if rows else '<p>None.</p>'))
-
-# ---------- appendix: failing leads ----------
-fl = [l for l in sl if l['_fail']]
-out.append(f'<div class="pb"></div><h2>Every lead with no next step or an overdue one ({len(fl)})</h2>')
-for o in OFFICES:
-    lo = [l for l in fl if office(l['rep']) == o]
-    if not lo: continue
-    out.append(f'<h3>{o}</h3>')
-    rows = []
-    for l in sorted(lo, key=lambda l: (short(l['rep']), l['_fail'] != 'NONE', (l.get('next_action') or {}).get('due') or '')):
-        na = l.get('next_action') or {}
-        due = (na.get('due') or '')[:10]
-        prob = 'NONE' if l['_fail'] == 'NONE' else ('NO DATE' if l['_fail'] == 'NO DATE' else f'{(TODAY - dt.date.fromisoformat(due)).days}d late')
-        rows.append([E(short(l['rep'])), f'<span class="{"red" if l["_fail"]=="NONE" else "amb"}">{prob}</span>', f'<a href="{LINK}{l["job_id"]}">{E(l.get("customer_name") or "")}</a>', E(l.get('city') or ''), E(l.get('status_label') or ''), money(l['value']) if l.get('value') else '', (l.get('last_contact_at') or '')[:10] or '—', E((na.get('title') or '—')[:38])])
-    out.append(table(['Rep', 'Problem', 'Customer', 'City', 'Status', 'Value', 'Last touch', 'Next step'], rows, num=(5,)))
 
 # ---------- how built ----------
 ar_tot = sum(i['balance_due'] for i in inv)
@@ -369,13 +460,10 @@ json.dump({k: dict(v) for k, v in rep.items()}, open(D + 'rep_metrics.json', 'w'
 open(D + 'body.html', 'w').write('\n'.join(out))
 open(D + 'css.txt', 'w').write(CSS)
 print('team close rate', team_cr, cr_team, 'MTD', mtd_all, 'target', target, 'YTD', ytd_all, 'LY', overview[3][2], 'yday', overview[0][1], 'wtd', overview[1][1])
-print('nsub', len(nsub_all), sum(j.get('contract_amount') or 0 for j in nsub_all), 'noup', len(noup), 'unassigned', len(unassigned), 'failing', len(fl), 'of', len(sl))
+print('reps pages', sum(1 for r in SALES if rep[r]['open'] or rep[r]['Year to date'] or rep[r]['ar']), 'nsub', len(nsub_all), sum(j.get('contract_amount') or 0 for j in nsub_all), 'noup', len(noup), 'unassigned', len(unassigned), 'failing', len(fl), 'of', len(sl))
 
 # ---------- assemble ----------
-T = json.load(open(D + 'talk.json')) if os.path.exists(D + 'talk.json') else {'top5': '', 'talk': {}}
-body = '\n'.join(out).replace('@@TOP5@@', T['top5'])
-import re
-body = re.sub(r'@@TALK:([^@]+)@@', lambda m: T['talk'].get(m.group(1), ''), body)
+body = '\n'.join(out).replace('@@TOP5@@', T.get('top5', ''))
 open(D + f'Sales-Manager-Report-{TODAY}.html', 'w').write(f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body>{body}</body></html>')
 
 # ---------- CSV of every failing lead ----------
