@@ -1,0 +1,57 @@
+# Sales Manager Report: data pulls
+
+`report.py <data_dir> <YYYY-MM-DD>` reads the nine JSON files below from `<data_dir>` and writes these files:
+- `Sales-Manager-Report-<date>.html`
+- `Next-Steps-<date>.csv`
+- `rep_metrics.json` (per-rep numbers to use when writing talking points)
+
+All pulls are **read-only** EaveSide calls. Run each numbered block in its own subagent. Each subagent writes the file with python, so the raw output stays out of context, and reports back counts only.
+
+Dates below use these names:
+- TODAY = the run date (America/Chicago)
+- LY0 = Jan 1 of last year
+- P90 = TODAY minus 90 days
+- C200 = TODAY minus 200 days
+- A14 = TODAY minus 14 days
+
+## 1. sold.json, profit.json, insurance_ids.json
+1. Sold jobs. Call `list_sold_jobs` date="approved" payment="all" for each calendar month from LY0 through TODAY. Each call caps at 500 rows: if a month returns truncated=true or exactly 500 rows, split it in halves and pull again. Write `sold.json` as an array of `{job_id, job_number, customer_name, address, date (approved date), rep, office, status, contract_amount, balance_due}`, deduped by job_id.
+2. Profit. Call `list_sold_jobs` from=P90 to=TODAY include_profit=true. Write `profit.json` as an array of `{job_id, rep, contract_amount, gross_profit, margin_pct, cost_basis, commission_projected, gross_profit_after_commission, profit_missing}`.
+3. Insurance flag. Call `list_jobs` insurance=true include_finished=true include_dead=true limit=200 sort="created", paging with offset=next_offset until next_offset is gone. Write `insurance_ids.json` as an array of job_ids. The count must equal `total`.
+
+## 2. ar.json
+Call `ar_aging_report` per_bucket=500 split_by="rep". For any invoice whose job has no rep, call `get_job` to get the rep and status.
+
+Write `ar.json` as `{"as_of": TODAY, "summary", "split", "invoices": [...]}`. Each invoice is `{invoice_number, job_id, customer_name, job_address, issue_date, due_date, total, balance_due, amount_paid (= total - balance_due), days_past_due (TODAY - due_date, 0 if not yet due), bucket, rep, job_status, invoice_status, sent}`.
+
+The invoice balances must add up to the grand total.
+
+## 3. jobs_cohort.json
+Call `list_jobs` include_dead=true include_finished=true include_milestones=true include_first_contact=true created_from=C200 limit=200 sort="created", paging until next_offset is gone. The row count must equal `total`.
+
+Write an array of `{job_id, customer_name, address, status, status_label, rep, insurance, work_type, lead_source, source_group, contract_amount, estimated_value, created_at, closed_on, first_contact_at, first_contact_minutes, last_contact_at, milestones (whole object)}`.
+
+## 4. leads.json, approvals.json, goals.json
+1. Leads. Call `list_jobs` pipeline="unsigned" include_first_contact=true include_milestones=true limit=200, paging until next_offset is gone. Write `leads.json` as an array of `{job_id, customer_name, city, state, status, status_label, lead_mark, rep, insurance, value (contract_amount, else estimated_value, else value), lead_source, created_at, next_action (whole object or null), first_contact_at, first_contact_minutes, last_contact_at, appointment_booked, inspection_done, estimate_made, proposal_sent}`.
+2. Approvals. Call `list_approvals` with no tab and write the full result to `approvals.json`.
+3. Goals. Call `list_goals` month=<this month> year=<this year> and write `goals.json` as `{"month": <that result>}`. report.py finds `company_revenue_targets` with month equal to this month.
+
+## 5. appts.json
+Call `get_calendar` everyone=true date=A14 days=14 only="appointment". This covers the 14 days before today.
+
+Keep appointments that have a job_id and are not cancelled. Skip test customers and Will Shaner. For each job, use its latest appointment, with times in Central:
+- `get_job_activity` limit=30: has_note_after is true if a person logged a note, call, text, email or site visit after the appointment start. Automated notes, status changes and "Appt set for…" messages don't count.
+- `list_job_photos`: has_photo_after is true if any photo was taken or created after the appointment start.
+- `get_estimates`: has_estimate is true if any estimate exists.
+
+Write an array of `{job_id, customer_name, city, appt_date, appt_time, appt_title, rep, has_note_after, has_photo_after, has_estimate, last_update_at, errors}`.
+
+## Talking points: talk.json (written by the run, optional)
+Format: `{"top5": "<h2>Top 5 for George &amp; Rick today</h2><ol>…</ol>", "talk": {"Kansas City": "<h3>Talking points</h3><ul>…</ul>", ...}}`.
+
+The office keys are Kansas City, Joplin, Fort Smith, Mena, St Louis, Wichita, Commercial and Office?. Run report.py once to get rep_metrics.json. Then write talk.json and run report.py again.
+
+## PDF
+```
+NODE_PATH=$(npm root -g) node pdf.js <abs html path> <abs pdf path>
+```
