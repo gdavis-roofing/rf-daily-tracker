@@ -97,7 +97,18 @@ def _no_invoice(c): return (c.get('gross_profit') or 0) < 0 and not c.get('margi
 closed_noinv = [c for c in closed if c.get('cost_basis') == 'actual' and _no_invoice(c)]
 closed_ok = [c for c in closed if c.get('cost_basis') == 'actual' and not c.get('profit_missing') and not _no_invoice(c) and (c.get('net_revenue') or c.get('contract_amount'))]
 closed_skip = len(closed) - len(closed_ok)
+# $400 self-gen bonus: paid to the rep, booked in EaveSide as an "Other Direct Cost - Review" and excluded from commission.
+# It is not a job cost, so it is taken back out of costs everywhere in this report (margin, GP, leaks).
+# The fin pull may give `selfgen` (dollars found in notes); otherwise other costs of exactly $400 are taken to be the self-gen.
+fin = json.load(open(D + 'closed_fin.json')) if os.path.exists(D + 'closed_fin.json') else []
+def selfgen(f):
+    if f.get('selfgen') is not None: return f['selfgen'] or 0
+    return 400 if abs((f.get('additional_costs') or 0) - 400) < 0.5 else 0
+SG = {f['job_id']: selfgen(f) for f in fin if f.get('job_id') and not f.get('error')}
 for c in closed_ok:
+    if SG.get(c.get('job_id')):
+        c['gross_profit'] = (c.get('gross_profit') or 0) + SG[c['job_id']]
+        if c.get('gross_profit_after_commission') is not None: c['gross_profit_after_commission'] += SG[c['job_id']]
     _rv = c.get('net_revenue') or c.get('contract_amount') or 0
     c['_m'] = 100 * (c.get('gross_profit') or 0) / _rv if _rv else 0   # computed: EaveSide's margin_pct floors losses at 0
     if c['rep'] not in SALES_SET: continue
@@ -106,13 +117,13 @@ for c in closed_ok:
     rep[c['rep']]['m_gpc'] += c.get('gross_profit_after_commission') or 0; rep[c['rep']]['m_n'] += 1
 
 # margin leak: estimated GP (estimate budget) vs actual GP on closed jobs, from get_job_financials (closed_fin.json)
-fin = json.load(open(D + 'closed_fin.json')) if os.path.exists(D + 'closed_fin.json') else []
 LEAK, LEAK_SKIP = [], collections.Counter()
 for f in fin:
     if f.get('error'): LEAK_SKIP['lookup error'] += 1; continue
     rv = f.get('margin_revenue') or f.get('contract_amount') or 0
     bud = f.get('estimate_budget_costs') or 0
     act = f.get('margin_costs') if f.get('margin_costs') is not None else (f.get('total_costs') or 0)
+    act -= selfgen(f)                                              # self-gen bonus is not a job cost
     if f.get('cost_basis') != 'actual' or f.get('costs_incomplete'): LEAK_SKIP['costs not all actual'] += 1; continue
     if not (f.get('invoiced_total') or 0): LEAK_SKIP['no invoice recorded'] += 1; continue
     if rv <= 0: LEAK_SKIP['no revenue'] += 1; continue
@@ -124,6 +135,7 @@ for f in fin:
     j['_mat'] = (f.get('material_actual') or 0) - (f.get('material_cost') or 0)   # + = over budget
     j['_lab'] = (f.get('crew_pay_total') or 0) - (f.get('labor_cost') or 0)
     j['_oth'] = (act - bud) - j['_mat'] - j['_lab']
+    j['_sg'] = selfgen(f)
     j['_slip'] = j['_var'] <= -1
     _mb, _ma, _lb, _la = f.get('material_cost') or 0, f.get('material_actual') or 0, f.get('labor_cost') or 0, f.get('crew_pay_total') or 0
     j['_chk'] = (_ma > 500 and _mb < 0.4 * _ma) or (_la > 500 and _lb < 0.4 * _la)   # a budget line far below actual: estimate may be incomplete
@@ -345,7 +357,7 @@ if LEAK:
         ('Estimated → actual margin', f'{100*egp/rv:.1f}% → {100*agp/rv:.1f}%', f'net {"+" if agp>=egp else "−"}{money(abs(agp-egp), True)} across all {n} jobs'),
         ('Where the overruns were', f'{money(mo, True)} mat.', f'labor {money(lo, True)} · other {money(oo, True)}'),
         ('Jobs that beat estimate', f'{n-ns}', f'+{money(gain, True)}')]) + '</div>')
-    out.append(f'<div class="box">Each closed job (installed and paid in the last 90 days, actual costs) is compared with its own EaveSide estimate budget. <b>Any job that finished under its estimated gross profit is a leak</b>, whatever the size. Every 1 point of margin on $15M of sales is $150,000 a year.</div>')
+    out.append(f'<div class="box">Each closed job (installed and paid in the last 90 days, actual costs) is compared with its own EaveSide estimate budget. <b>Any job that finished under its estimated gross profit is a leak</b>, whatever the size. Every 1 point of margin on $15M of sales is $150,000 a year. The $400 self-gen bonus is not a job cost and is left out of all margin and GP figures ({sum(1 for j in LEAK if j["_sg"])} jobs).</div>')
     rows = []
     for o in OFFICES:
         oj = [j for j in LS if office(j['rep']) == o]

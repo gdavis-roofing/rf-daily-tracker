@@ -50,18 +50,49 @@ rows = [r for r in rows if 'test' not in (r.get('customer_name') or '').lower()
 waiting = sorted([r for r in rows if r.get('status') == 'NOT_INVOICED' or not (r.get('invoiced') or (r.get('invoiced_total') or 0) > 0)],
                  key=lambda r: r.get('rep') or '')
 rows = [r for r in rows if r not in waiting]
+# $400 self-gen bonus: not a job cost and not counted against the rep's commission (EaveSide already excludes it from
+# commission). Items that are only the self-gen are dropped; the $400 is added back to actual GP.
+def is_selfgen(i):
+    t = (i.get('detail') or '').lower().replace('-', ' ')
+    sg = 'self gen' in t or 'selfgen' in t
+    return i.get('code') in ('COMMISSION_IN_COSTS', 'OTHER_COSTS_UNEXPLAINED') and (sg or abs((i.get('amount') or 0) - 400) < 0.5)
+for r in rows:
+    sgi = [i for i in r.get('issues') or [] if is_selfgen(i)]
+    r['_sg'] = 400 if sgi else 0
+    keep = []
+    for i in r.get('issues') or []:
+        if i in sgi:
+            left = (i.get('amount') or 0) - 400
+            if left > 0.5:
+                keep.append(dict(i, amount=left, detail=(i.get('detail') or '') + f' (after taking out the $400 self-gen: ${left:,.0f} left)'))
+            continue
+        keep.append(i)
+    rev = r.get('revenue') or 0
+    if r['_sg'] and rev:
+        if r.get('act_gp_pct') is not None: r['act_gp_pct'] += 100 * r['_sg'] / rev
+        g = r.get('gp_gap_dollars')
+        if g is not None:
+            g = abs(g) - r['_sg']; r['gp_gap_dollars'] = max(g, 0)
+            if g <= 0.01 * rev:
+                keep = [i for i in keep if i.get('code') != 'GP_GAP']
+            else:
+                keep = [dict(i, amount=g) if i.get('code') == 'GP_GAP' else i for i in keep]
+    r['issues'] = keep
 for r in rows:
     # a draft primary estimate whose price matches the contract (common on jobs carried over from AccuLynx) is housekeeping, not a fix
     _draft = lambda i: i.get('code') == 'PRIMARY_MISMATCH' and not (i.get('amount') or 0)
     r['_fix'] = [i for i in r.get('issues') or [] if i.get('code') != 'BALANCE_DUE' and not _draft(i)]
     r['_info'] = [i for i in r.get('issues') or [] if i.get('code') == 'BALANCE_DUE']
     r['_draft'] = any(_draft(i) for i in r.get('issues') or [])
-    r['_state'] = 'ERROR' if r.get('status') == 'ERROR' else ('FIX' if r['_fix'] else 'CLEAR')
+    r['_due'] = (r.get('balance_due') or 0) > 0.5 or bool(r['_info'])
+    # final commission is only paid once final payment is in: clean jobs with money still owed wait on collection
+    r['_state'] = 'ERROR' if r.get('status') == 'ERROR' else ('FIX' if r['_fix'] else ('WAIT' if r['_due'] else 'CLEAR'))
     r['_at'] = sum(abs(i.get('amount') or 0) for i in r['_fix'])
     r['_codes'] = sorted({i['code'] for i in r['_fix']}, key=lambda c: ORDER.index(c) if c in ORDER else 99)
 
 fix = sorted([r for r in rows if r['_state'] == 'FIX'], key=lambda r: (-len(r['_fix']), -r['_at']))
 clear = [r for r in rows if r['_state'] == 'CLEAR']
+wait = [r for r in rows if r['_state'] == 'WAIT']
 err = [r for r in rows if r['_state'] == 'ERROR']
 code_n = collections.Counter(c for r in fix for c in r['_codes'])
 own = collections.defaultdict(list)
@@ -92,7 +123,8 @@ td{padding:4px;border-bottom:1px solid #e3e3e3;vertical-align:top} tr{page-break
 tiles = f"""<div class=tiles>
 <div class=t><b>{len(rows)}</b>invoiced jobs waiting to close</div>
 <div class='t r'><b>{len(fix)}</b>need fixes before close</div>
-<div class='t g'><b>{len(clear)}</b>clear to close &amp; pay final commission</div>
+<div class='t g'><b>{len(clear)}</b>clear: paid in full, close &amp; pay final commission</div>
+<div class=t><b>{len(wait)}</b>clean, waiting on final payment</div>
 <div class='t r'><b>{m(gap_d)}</b>GP below estimate with no reason ({len(gap)} jobs)</div>
 </div>"""
 
@@ -108,13 +140,14 @@ for g in ['Bookkeeper', 'Production', 'Rep', 'Office']:
 blocks = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{''.join(f'<span class=tag>{E(LABEL.get(c, c))}</span>' for c in r['_codes'])}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td class=n>{m(r['_at'])}</td></tr>" for r in fix)
 first = sorted(fix, key=lambda r: -r['_at'])[:12]
 first_t = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{E('; '.join(i.get('detail') or '' for i in sorted(r['_fix'], key=lambda i: -abs(i.get('amount') or 0))[:2]))}</td><td class=n>{m(r['_at'])}</td></tr>" for r in first)
-clr = ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td>{'balance due ' + m(r.get('balance_due')) if r['_info'] else '<span class=ok>ready</span>'}</td></tr>" for r in sorted(clear, key=lambda r: r.get('rep') or ''))
+clr = ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td>{'waiting on final payment (' + m(r.get('balance_due') or (r['_info'][0].get('amount') if r['_info'] else None)) + ')' if r['_state'] == 'WAIT' else '<span class=ok>paid in full: close &amp; pay final commission</span>'}</td></tr>" for r in sorted(clear + wait, key=lambda r: (r['_state'] != 'CLEAR', r.get('rep') or '')))
 errs = ''.join(f"<li>{nm(r)} — {E(r.get('summary') or 'could not check')}</li>" for r in err)
 
 doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
 <h1>Pre-close check: fix it before it closes</h1>
 <div class=sub>Invoiced jobs in Ready to collect and Wrapping up · {TODAY:%b %-d, %Y} · for George &amp; Rick</div>
-<div class=box><b>Rule:</b> closed jobs are never edited. Every adjustment (estimate, costs, receipts, labor, invoices, commission) is made <b>before</b> the job moves to closed and <b>before the rep's final commission is paid</b>. A job is clear only when nothing below is open for it.</div>
+<div class=box><b>Rule:</b> closed jobs are never edited. Every adjustment (estimate, costs, receipts, labor, invoices, commission) is made <b>before</b> the job moves to closed and <b>before the rep's final commission is paid</b>. A job is clear only when nothing below is open for it <b>and final payment has been received</b>; final commission is never paid before that.<br>
+<b>Commission:</b> payments made before close are treated as advances; the check flags commission booked or paid <b>above</b> what EaveSide computes. <b>The $400 self-gen bonus</b> is not a job cost and is not counted against the rep's commission: it is taken out of costs and added back to GP here, and never flagged.</div>
 {tiles}
 <table style='width:55%'><tr><th>Problem</th><th class=n>Jobs</th></tr>{cnt}</table>
 <h2>Fix these first — biggest dollars at stake</h2>
@@ -123,7 +156,7 @@ doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></h
 {owners}
 <h2 class=pb>Job index — {len(fix)} jobs to fix</h2>
 <table><tr><th>Job</th><th>Open problems</th><th class=n>GP est → actual</th><th class=n>$ at stake</th></tr>{blocks}</table>
-<h2>Clear to close and pay final commission — {len(clear)} jobs</h2>
+<h2>No fixes needed — {len(clear)} ready to close &amp; pay final commission, {len(wait)} waiting on final payment</h2>
 <table><tr><th>Job</th><th class=n>Revenue</th><th class=n>GP est → actual</th><th>Status</th></tr>{clr}</table>
 <p class=s><b>Not checked yet — not invoiced ({len(waiting)} jobs):</b> costs may still be coming in; they'll be checked once invoiced. {E(', '.join(sorted(((r.get('customer_name') or '').strip() + ' (' + (r.get('rep') or 'no rep') + ')') for r in waiting)))}</p>
 {f'<p class=s><b>Could not check:</b></p><ul class=s>{errs}</ul>' if err else ''}
@@ -137,10 +170,10 @@ top = ''.join(f"<li><b>{nm(r)}</b> ({E(r.get('rep') or '')}): {E(', '.join(LABEL
 own_line = ' · '.join(f"{g}: {len(own[g])}" for g in ['Bookkeeper', 'Production', 'Rep', 'Office'] if own.get(g))
 email = f"""<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d1d1f">
 <p><b>Pre-close check — {TODAY:%a %b %-d}</b></p>
-<p>{len(rows)} invoiced jobs are waiting to close ({len(waiting)} more aren't invoiced yet and weren't checked). <b>{len(fix)} need fixes</b> before they close and before final commission is paid; <b>{len(clear)} are clear</b>.</p>
+<p>{len(rows)} invoiced jobs are waiting to close ({len(waiting)} more aren't invoiced yet and weren't checked). <b>{len(fix)} need fixes</b> before they close and before final commission is paid; <b>{len(clear)} are clear</b> (paid in full, ready to close and pay final commission) and <b>{len(wait)}</b> have no fixes but are still waiting on final payment.</p>
 <p>Open items by owner: {own_line or 'none'}.</p>
 {f'<p>Jobs with the most to fix:</p><ul>{top}</ul>' if top else ''}
 <p>Full list by owner and job is in the attached PDF.</p></div>"""
 open(D + 'preclose_email.html', 'w').write(email)
-print(json.dumps({'jobs': len(rows), 'not_invoiced': len(waiting), 'fix': len(fix), 'clear': len(clear), 'error': len(err), 'by_code': code_n,
+print(json.dumps({'jobs': len(rows), 'not_invoiced': len(waiting), 'fix': len(fix), 'clear': len(clear), 'wait': len(wait), 'selfgen_jobs': sum(1 for r in rows if r['_sg']), 'error': len(err), 'by_code': code_n,
                   'by_owner': {g: len(v) for g, v in own.items()}, 'gp_gap': round(gap_d), 'by_rep': rep_n.most_common(8)}))

@@ -13,6 +13,10 @@ Outputs can be big: extract only what you need (write raw output to a scratch fi
 5. If crew pay > labor budget: list_crew_assignments / get_job_activity to see if there is a revised labor order or a note explaining it.
 6. If other costs > 0: get_job_activity (or financial notes) to see what they are. Look for commission, self-gen, bonus, a check to a rep, paint/material for another job, dumpster, permit.
 
+## Company rules (don't flag these)
+- The $400 self-gen bonus is paid to the rep, is NOT a job cost and is NOT counted against the rep's commission (EaveSide notes it as "Excluded $400 of Other Direct Cost — Review from hitting commission. Reason: self gen"). Never flag it. Leave it out of other costs and add it back when you work out actual GP. Record it as "selfgen": 400 on the job.
+- Final commission is only paid after final payment is received. Commission paid before close is an advance: flag it only if booked or paid is ABOVE what EaveSide computes (COMMISSION_MISMATCH), or if final commission was paid while a balance is still due. Always record balance_due.
+
 ## Checks (use these codes)
 - PRIMARY_MISMATCH: primary estimate sell differs from contract/margin_revenue by > 2% and > $250, OR primary estimate is a draft, returns sheet, repair-only or a trade not sold. Owner: rep.
 - UNPRICED_SCOPE: lines with qty > 0 but $0 cost, or job trade_types/work notes show scope (gutters, metal, decking) not on the primary estimate. Owner: rep.
@@ -21,7 +25,8 @@ Outputs can be big: extract only what you need (write raw output to a scratch fi
 - MISSING_RECEIPTS: material lines with no receipt (> $100 total) or other costs with no receipt; unreadable receipts. Owner: office / whoever bought.
 - MISCODED_COST: supplier invoices for this job coded to 999 SHOP/MISC or another job, or costs here that belong to another job. Owner: bookkeeper.
 - LABOR_OVER_ORDER: crew_pay_total > labor budget by > $100 and > 3% with no revised labor order or note. Owner: production.
-- COMMISSION_IN_COSTS: commission check, self-gen bonus or rep payment booked in other costs (should be in the commission tool). Owner: bookkeeper.
+- COMMISSION_MISMATCH: commission booked/paid above what EaveSide computes, or final commission paid with a balance still due. Owner: bookkeeper.
+- COMMISSION_IN_COSTS: a commission check or rep payment (NOT the $400 self-gen) booked in other costs (should be in the commission tool). Owner: bookkeeper.
 - OTHER_COSTS_UNEXPLAINED: other costs > $300 that are not itemized / explained. Owner: bookkeeper.
 - INVOICE_MISMATCH: invoiced_total < margin_revenue (or contract) by > $50, no invoice, or change orders/add-ons done but not invoiced. Owner: office.
 - GP_GAP: actual GP below estimated GP (rev − estimate budget) by > 1 point of revenue, with no written reason. Owner: production manager. Give est %, actual %, $ gap.
