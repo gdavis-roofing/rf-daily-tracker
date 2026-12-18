@@ -93,3 +93,9 @@ AS_OF = the last day of the previous month.
 3. Optionally write `rank_notes.json` as `{"<rep>": "why"}`, a specific one-line reason per rep. Otherwise rank.py writes one from the numbers.
 4. Run `python3 sales-report/rank.py <data_dir> <AS_OF>` and render `Rep-Ranking-<AS_OF>.html` with pdf.js.
 Fixed rules live in rank.py: EXCLUDE (Adrianna Davis), UNRANKED_MANAGERS (Solomon Grant) and CONTEXT (Dusty Ericksen's storm year).
+
+## Pre-close check (preclose.py)
+Rule: closed jobs are never edited. Every fix is made before a job moves to closed and before the rep's final commission is paid.
+1. `list_jobs` pipeline="ready_to_collect" limit=200, plus `list_jobs` pipeline="in_production" and keep status "post_production" (Wrapping up). Skip test leads.
+2. Split the jobs across about 4 subagents. Each one follows `sales-report/PRECLOSE_BRIEF.md` (read-only) and writes one JSON object per job, including `invoiced_total` and `invoiced`. Jobs that aren't invoiced get status NOT_INVOICED and are not checked, because their costs may still be coming in.
+3. Merge into `preclose.json`, mapping COMMISSION_OVERBOOKED to COMMISSION_MISMATCH. Then run `python3 sales-report/preclose.py <data_dir> <TODAY>`. It writes `Pre-Close-Check-<TODAY>.html` (render with pdf.js) and `preclose_email.html`.

@@ -1,0 +1,146 @@
+# Roofing Force pre-close check.
+# Rule: closed jobs are never edited. Every fix to a job's estimate, costs, invoices and commission is made
+# BEFORE the job moves to closed and BEFORE the rep's final commission is paid.
+# usage: python3 preclose.py <data_dir> <TODAY YYYY-MM-DD>
+# Reads <data_dir>/preclose.json (see PULLS.md, "Pre-close check"): one row per job in Ready to collect / Wrapping up:
+#   {job_id, job_number, customer_name, rep, stage, work_type, revenue, invoiced_total, invoiced, est_gp_pct, act_gp_pct,
+#    gp_gap_dollars, balance_due, issues: [{code, owner, detail, amount}], status: CLEAR|FIX|ERROR|NOT_INVOICED, summary}
+# Only invoiced jobs are checked: until a job is invoiced its costs may still be coming in.
+# Writes Pre-Close-Check-<TODAY>.html (PDF via pdf.js) and preclose_email.html (email body), prints a summary.
+import json, os, sys, html, datetime as dt, collections
+E = html.escape
+D = os.path.join(sys.argv[1], '')
+TODAY = dt.date.fromisoformat(sys.argv[2])
+LINK = 'https://app.eaveside.com/jobs/'
+
+LABEL = {
+    'PRIMARY_MISMATCH': 'Primary estimate ≠ sold contract',
+    'UNPRICED_SCOPE': 'Work done that was never priced',
+    'PRICING_ERROR': 'Pricing / unit error on estimate',
+    'COSTS_INCOMPLETE': 'Costs not complete',
+    'MISSING_RECEIPTS': 'Missing receipts',
+    'MISCODED_COST': 'Cost coded to wrong job / 999 SHOP',
+    'LABOR_OVER_ORDER': 'Labor paid over labor order',
+    'COMMISSION_IN_COSTS': 'Commission / bonus in job costs',
+    'COMMISSION_MISMATCH': 'Commission booked ≠ computed',
+    'OTHER_COSTS_UNEXPLAINED': 'Other costs not itemized',
+    'INVOICE_MISMATCH': 'Invoice ≠ contract + change orders',
+    'GP_GAP': 'GP below estimate, no reason',
+    'BALANCE_DUE': 'Balance still due',
+}
+ORDER = list(LABEL)
+
+def owner_group(o):
+    o = (o or '').lower()
+    for k, g in [('book', 'Bookkeeper'), ('production', 'Production'), ('rep', 'Rep'), ('estimat', 'Rep'),
+                 ('office', 'Office'), ('bought', 'Office')]:
+        if k in o:
+            return g
+    return 'Office'
+
+def m(v):
+    return '—' if v is None else ('−' if v < 0 else '') + f'${abs(v):,.0f}'
+
+def pct(v):
+    return '—' if v is None else f'{v:.1f}%'
+
+rows = json.load(open(D + 'preclose.json'))
+rows = [r for r in rows if 'test' not in (r.get('customer_name') or '').lower()
+        and 'ricky bobby' not in (r.get('customer_name') or '').lower() and 'will shaner' not in (r.get('customer_name') or '').lower()]
+waiting = sorted([r for r in rows if r.get('status') == 'NOT_INVOICED' or not (r.get('invoiced') or (r.get('invoiced_total') or 0) > 0)],
+                 key=lambda r: r.get('rep') or '')
+rows = [r for r in rows if r not in waiting]
+for r in rows:
+    # a draft primary estimate whose price matches the contract (common on jobs carried over from AccuLynx) is housekeeping, not a fix
+    _draft = lambda i: i.get('code') == 'PRIMARY_MISMATCH' and not (i.get('amount') or 0)
+    r['_fix'] = [i for i in r.get('issues') or [] if i.get('code') != 'BALANCE_DUE' and not _draft(i)]
+    r['_info'] = [i for i in r.get('issues') or [] if i.get('code') == 'BALANCE_DUE']
+    r['_draft'] = any(_draft(i) for i in r.get('issues') or [])
+    r['_state'] = 'ERROR' if r.get('status') == 'ERROR' else ('FIX' if r['_fix'] else 'CLEAR')
+    r['_at'] = sum(abs(i.get('amount') or 0) for i in r['_fix'])
+    r['_codes'] = sorted({i['code'] for i in r['_fix']}, key=lambda c: ORDER.index(c) if c in ORDER else 99)
+
+fix = sorted([r for r in rows if r['_state'] == 'FIX'], key=lambda r: (-len(r['_fix']), -r['_at']))
+clear = [r for r in rows if r['_state'] == 'CLEAR']
+err = [r for r in rows if r['_state'] == 'ERROR']
+code_n = collections.Counter(c for r in fix for c in r['_codes'])
+own = collections.defaultdict(list)
+for r in fix:
+    for i in r['_fix']:
+        own[owner_group(i.get('owner'))].append((r, i))
+gap = [r for r in fix if 'GP_GAP' in r['_codes']]
+gap_d = sum(abs(r.get('gp_gap_dollars') or 0) for r in gap)
+rep_n = collections.Counter(r.get('rep') for r in fix)
+
+def nm(r):
+    return E((r.get('customer_name') or '').strip())
+
+def jl(r):
+    return f"<a href='{LINK}{E(r['job_id'])}'>{nm(r)}</a><div class=s>#{E(str(r.get('job_number') or ''))} · {E(r.get('rep') or 'no rep')} · {E(r.get('stage') or '')}</div>"
+
+CSS = """body{font-family:Helvetica,Arial,sans-serif;font-size:10px;color:#1d1d1f} a{color:#0b2e59;text-decoration:none}
+h1{font-size:19px;color:#0b2e59;margin:0} .sub{color:#666;margin:2px 0 8px}
+h2{font-size:13px;color:#fff;background:#1f3a5f;padding:5px 8px;margin:14px 0 6px}
+table{border-collapse:collapse;width:100%;margin:4px 0} th{background:#e9eef5;text-align:left;font-size:9px;padding:4px;border-bottom:1.5px solid #8a99ad}
+td{padding:4px;border-bottom:1px solid #e3e3e3;vertical-align:top} tr{page-break-inside:avoid} .n{text-align:right;white-space:nowrap} .s{color:#666;font-size:8.5px}
+.tiles{display:flex;gap:6px;margin:6px 0} .t{flex:1;border:1px solid #d5dbe5;border-radius:4px;padding:6px} .t b{display:block;font-size:17px;color:#0b2e59} .t.r b{color:#b00020} .t.g b{color:#1b7f3b}
+.box{border-left:4px solid #0b3d91;background:#f3f6fb;padding:7px 10px;margin:8px 0}
+.job{border:1px solid #d5dbe5;border-radius:4px;padding:6px 8px;margin:7px 0;page-break-inside:avoid} .jh{font-size:11.5px;font-weight:bold}
+.tag{display:inline-block;background:#b00020;color:#fff;font-size:8px;padding:1px 5px;border-radius:3px;margin:1px 2px 1px 0}
+.ok{color:#1b7f3b;font-weight:bold} .pb{page-break-before:always}"""
+
+tiles = f"""<div class=tiles>
+<div class=t><b>{len(rows)}</b>invoiced jobs waiting to close</div>
+<div class='t r'><b>{len(fix)}</b>need fixes before close</div>
+<div class='t g'><b>{len(clear)}</b>clear to close &amp; pay final commission</div>
+<div class='t r'><b>{m(gap_d)}</b>GP below estimate with no reason ({len(gap)} jobs)</div>
+</div>"""
+
+cnt = ''.join(f"<tr><td>{E(LABEL.get(c, c))}</td><td class=n>{n}</td></tr>" for c, n in sorted(code_n.items(), key=lambda x: -x[1]))
+owners = ''
+for g in ['Bookkeeper', 'Production', 'Rep', 'Office']:
+    items = own.get(g) or []
+    if not items:
+        continue
+    tr = ''.join(f"<tr><td style='width:28%'>{jl(r)}</td><td style='width:22%'>{E(LABEL.get(i['code'], i['code']))}</td><td>{E(i.get('detail') or '')}</td><td class=n>{m(i.get('amount'))}</td></tr>" for r, i in items)
+    owners += f"<h2>{g} to-do — {len(items)} item{'s' if len(items) != 1 else ''}</h2><table><tr><th>Job</th><th>Problem</th><th>What to fix</th><th class=n>$</th></tr>{tr}</table>"
+
+blocks = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{''.join(f'<span class=tag>{E(LABEL.get(c, c))}</span>' for c in r['_codes'])}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td class=n>{m(r['_at'])}</td></tr>" for r in fix)
+first = sorted(fix, key=lambda r: -r['_at'])[:12]
+first_t = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{E('; '.join(i.get('detail') or '' for i in sorted(r['_fix'], key=lambda i: -abs(i.get('amount') or 0))[:2]))}</td><td class=n>{m(r['_at'])}</td></tr>" for r in first)
+clr = ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td>{'balance due ' + m(r.get('balance_due')) if r['_info'] else '<span class=ok>ready</span>'}</td></tr>" for r in sorted(clear, key=lambda r: r.get('rep') or ''))
+errs = ''.join(f"<li>{nm(r)} — {E(r.get('summary') or 'could not check')}</li>" for r in err)
+
+doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
+<h1>Pre-close check: fix it before it closes</h1>
+<div class=sub>Invoiced jobs in Ready to collect and Wrapping up · {TODAY:%b %-d, %Y} · for George &amp; Rick</div>
+<div class=box><b>Rule:</b> closed jobs are never edited. Every adjustment (estimate, costs, receipts, labor, invoices, commission) is made <b>before</b> the job moves to closed and <b>before the rep's final commission is paid</b>. A job is clear only when nothing below is open for it.</div>
+{tiles}
+<table style='width:55%'><tr><th>Problem</th><th class=n>Jobs</th></tr>{cnt}</table>
+<h2>Fix these first — biggest dollars at stake</h2>
+<table><tr><th>Job</th><th>Biggest problems</th><th class=n>$ at stake</th></tr>{first_t}</table>
+<p class=s>$ at stake adds up the dollar amounts on each open item; it is a size guide, not a loss figure.</p>
+{owners}
+<h2 class=pb>Job index — {len(fix)} jobs to fix</h2>
+<table><tr><th>Job</th><th>Open problems</th><th class=n>GP est → actual</th><th class=n>$ at stake</th></tr>{blocks}</table>
+<h2>Clear to close and pay final commission — {len(clear)} jobs</h2>
+<table><tr><th>Job</th><th class=n>Revenue</th><th class=n>GP est → actual</th><th>Status</th></tr>{clr}</table>
+<p class=s><b>Not checked yet — not invoiced ({len(waiting)} jobs):</b> costs may still be coming in; they'll be checked once invoiced. {E(', '.join(sorted(((r.get('customer_name') or '').strip() + ' (' + (r.get('rep') or 'no rep') + ')') for r in waiting)))}</p>
+{f'<p class=s><b>Could not check:</b></p><ul class=s>{errs}</ul>' if err else ''}
+<p class=s><b>Draft primary estimates ({sum(1 for r in rows if r['_draft'])} jobs, mostly carried over from AccuLynx):</b> the price matches the contract, so they aren't counted as fixes; mark the sold estimate as final when the job is closed out.</p>
+<p class=s><b>Receipts:</b> no job has a saved receipt reconciliation in EaveSide yet, so missing receipts and supplier invoices coded to 999 SHOP/other jobs could not be checked. Run the reconciliation on each job before close so this check can see them.</p>
+<p class=s>Read-only check of EaveSide (financials, estimates, receipt reconciliation, crew pay, invoices, activity). Warranty jobs are checked for costs only. Balance due is shown for info; the job can't close until it's collected.</p>
+</body></html>"""
+open(D + f'Pre-Close-Check-{TODAY}.html', 'w').write(doc)
+
+top = ''.join(f"<li><b>{nm(r)}</b> ({E(r.get('rep') or '')}): {E(', '.join(LABEL.get(c, c) for c in r['_codes']))}</li>" for r in fix[:8])
+own_line = ' · '.join(f"{g}: {len(own[g])}" for g in ['Bookkeeper', 'Production', 'Rep', 'Office'] if own.get(g))
+email = f"""<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d1d1f">
+<p><b>Pre-close check — {TODAY:%a %b %-d}</b></p>
+<p>{len(rows)} invoiced jobs are waiting to close ({len(waiting)} more aren't invoiced yet and weren't checked). <b>{len(fix)} need fixes</b> before they close and before final commission is paid; <b>{len(clear)} are clear</b>.</p>
+<p>Open items by owner: {own_line or 'none'}.</p>
+{f'<p>Jobs with the most to fix:</p><ul>{top}</ul>' if top else ''}
+<p>Full list by owner and job is in the attached PDF.</p></div>"""
+open(D + 'preclose_email.html', 'w').write(email)
+print(json.dumps({'jobs': len(rows), 'not_invoiced': len(waiting), 'fix': len(fix), 'clear': len(clear), 'error': len(err), 'by_code': code_n,
+                  'by_owner': {g: len(v) for g, v in own.items()}, 'gp_gap': round(gap_d), 'by_rep': rep_n.most_common(8)}))

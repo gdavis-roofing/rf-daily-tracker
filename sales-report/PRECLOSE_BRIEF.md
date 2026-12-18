@@ -1,0 +1,38 @@
+# Pre-close check (READ-ONLY in EaveSide)
+
+Roofing Force's rule: closed jobs are never edited. Every adjustment to a job's estimate, costs, invoices and commission must be made BEFORE the job is moved to closed and BEFORE the rep's final commission is paid. This check looks at jobs in "Ready to collect" (payments_invoicing) and "Wrapping up" and lists what must be fixed first.
+
+NEVER call any EaveSide tool that writes (no update_*, create_*, add_*, send_*, record_*, set_*, approve_*, rebuild_*, reprice_*, save_*, submit_*, assign_*, email_*, text_*). Read only. Load schemas with ToolSearch, e.g. "select:mcp__EaveSide__get_job_financials,mcp__EaveSide__get_estimates,mcp__EaveSide__get_estimate,mcp__EaveSide__get_job_material_reconciliation,mcp__EaveSide__list_crew_assignments,mcp__EaveSide__list_invoices,mcp__EaveSide__get_job_activity,mcp__EaveSide__list_job_documents".
+Outputs can be big: extract only what you need (write raw output to a scratch file inside your own folder and parse it with python if needed).
+
+## Per job, pull
+1. get_job_financials(job_id): margin_revenue, contract_amount, material_cost (budget), material_actual, labor_cost (budget), crew_pay_total, additional_costs (other costs) and any breakdown/notes, estimate_budget_costs, margin_costs, cost_basis, costs_incomplete, commission_projected, invoiced_total, collected_total, balance.
+2. get_estimates(job_id): primary estimate name/status/sell; other estimates.
+3. get_estimate(primary estimate id): only to find (a) lines with quantity > 0 and cost_total 0 (or unit_cost 0) in material/labor — unpriced work; (b) a manual (is_manual true) field-shingle line with unit SQ and unit_cost < $75 (bundle price keyed per square).
+4. get_job_material_reconciliation(job_id): estimate material lines with no matched receipt (> $100), invoices coded to another job or 999 SHOP/MISC, unreadable receipts, unreviewed matches.
+5. If crew pay > labor budget: list_crew_assignments / get_job_activity to see if there is a revised labor order or a note explaining it.
+6. If other costs > 0: get_job_activity (or financial notes) to see what they are. Look for commission, self-gen, bonus, a check to a rep, paint/material for another job, dumpster, permit.
+
+## Checks (use these codes)
+- PRIMARY_MISMATCH: primary estimate sell differs from contract/margin_revenue by > 2% and > $250, OR primary estimate is a draft, returns sheet, repair-only or a trade not sold. Owner: rep.
+- UNPRICED_SCOPE: lines with qty > 0 but $0 cost, or job trade_types/work notes show scope (gutters, metal, decking) not on the primary estimate. Owner: rep.
+- PRICING_ERROR: manual field-shingle line per SQ under $75, or accessory lines priced at pennies. Owner: rep / estimating.
+- COSTS_INCOMPLETE: cost_basis not "actual" or costs_incomplete true, or no material cost recorded on a job that clearly had materials. Owner: bookkeeper.
+- MISSING_RECEIPTS: material lines with no receipt (> $100 total) or other costs with no receipt; unreadable receipts. Owner: office / whoever bought.
+- MISCODED_COST: supplier invoices for this job coded to 999 SHOP/MISC or another job, or costs here that belong to another job. Owner: bookkeeper.
+- LABOR_OVER_ORDER: crew_pay_total > labor budget by > $100 and > 3% with no revised labor order or note. Owner: production.
+- COMMISSION_IN_COSTS: commission check, self-gen bonus or rep payment booked in other costs (should be in the commission tool). Owner: bookkeeper.
+- OTHER_COSTS_UNEXPLAINED: other costs > $300 that are not itemized / explained. Owner: bookkeeper.
+- INVOICE_MISMATCH: invoiced_total < margin_revenue (or contract) by > $50, no invoice, or change orders/add-ons done but not invoiced. Owner: office.
+- GP_GAP: actual GP below estimated GP (rev − estimate budget) by > 1 point of revenue, with no written reason. Owner: production manager. Give est %, actual %, $ gap.
+- BALANCE_DUE: money still owed (info only; can't close until collected). Owner: office.
+Severity: "fix" for anything that changes the numbers; "info" for BALANCE_DUE.
+Warranty / no-contract jobs: only check costs (COSTS_INCOMPLETE, MISSING_RECEIPTS, MISCODED_COST, LABOR_OVER_ORDER); note "warranty — cost only".
+
+## Output
+Write JSON to the path given: a list, one object per job:
+{"job_id","job_number","customer_name","rep","stage","work_type","revenue","est_gp_pct","act_gp_pct","gp_gap_dollars","balance_due",
+ "issues":[{"code","owner","detail (one plain sentence with $ amounts)","amount"}],
+ "status": "CLEAR" (no fix issues) | "FIX" | "ERROR", "summary": "one short sentence"}
+Be specific in details (names, $ amounts, invoice numbers). Don't invent: if you couldn't verify something, say "could not verify".
+When done, reply ONLY with: jobs checked, CLEAR count, FIX count, and the 5 biggest problems in one line each. Do not paste the JSON.
