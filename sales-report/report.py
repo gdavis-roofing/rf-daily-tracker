@@ -18,8 +18,8 @@ OFFMAP = {}
 for o, ns in {'Kansas City': ['Randall Blundell','Carlos Luna','Ricky Davis Jr.','Jack Overesch','Marty Rangel','Bill Frey','Keegan Lindsay','John Kincaid','Anthony Dominguez'],
               'Joplin': ['Preston Golden','Chris Williams','Claudia Alexander','Andrew JOHNSON','wesley standridge','Spencer Bailey','Kriss Williams'],
               'Fort Smith': ['Solomon Grant','Michael Cuevas','Brandon Rosales','Josh Oliver','Noah Simkins','Bryan bGuerra@roofingforce.com'],
-              'Mena': ['David Ward','Dusty Ericksen','Adrianna Davis'],
-              'St Louis': ['Mike Youngblood','Jeremy Dickerson'],
+              'Mena': ['David Ward','Dusty Ericksen','Adrianna Davis','Jeremy Dickerson'],   # Mena reports to George
+              'St Louis': ['Mike Youngblood'],
               'Wichita': ['Brett Primm','Ben Holthaus','Jonathan Eye','Matthew Revas'],
               'Commercial': ['Bryan Hebert']}.items():
     for n in ns: OFFMAP[n] = o
@@ -494,7 +494,7 @@ for r, (o, pages) in REP_HTML.items():
         if team:
             extra.append(f'<div class="pb"></div><div class="band">Your team — {o}</div><p>Pages for each rep in your office, with coaching points for your one-on-ones: {", ".join(E(short(t)) for t in team)}.</p>')
             for t in team: extra += REP_HTML_MGR[t]
-        head = head.replace('weekly sales report', 'weekly sales report (office manager)')
+            head = head.replace('weekly sales report', 'weekly sales report (office manager)')
     body = head + '\n'.join(ovp + pages + extra)
     slug = _re.sub(r'[^a-z0-9]+', '-', short(r).lower()).strip('-')
     fn = D + f'reps/{slug}-{TODAY}.html'
