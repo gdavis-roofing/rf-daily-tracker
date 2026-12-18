@@ -20,7 +20,7 @@ for o, ns in {'Kansas City': ['Randall Blundell','Carlos Luna','Ricky Davis Jr.'
               'Fort Smith': ['Solomon Grant','Michael Cuevas','Brandon Rosales','Josh Oliver','Noah Simkins','Bryan bGuerra@roofingforce.com'],
               'Mena': ['David Ward','Dusty Ericksen','Adrianna Davis','Jeremy Dickerson'],   # Mena reports to George
               'St Louis': ['Mike Youngblood'],
-              'Wichita': ['Brett Primm','Ben Holthaus','Jonathan Eye','Matthew Revas'],
+              'Wichita': ['Brett Primm','Ben Holthaus','Jonathan Eye','Matthew Revas','Calvin Avery'],
               'Commercial': ['Bryan Hebert']}.items():
     for n in ns: OFFMAP[n] = o
 OFFICES = ['Kansas City', 'Joplin', 'Fort Smith', 'Mena', 'St Louis', 'Wichita', 'Commercial', 'Office?']
