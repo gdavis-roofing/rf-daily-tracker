@@ -16,7 +16,7 @@ SALES = ['Adrianna Davis','Andrew JOHNSON','Anthony Dominguez','Ben Holthaus','B
 SALES_SET = set(SALES)
 OFFMAP = {}
 for o, ns in {'Kansas City': ['Randall Blundell','Carlos Luna','Ricky Davis Jr.','Jack Overesch','Marty Rangel','Bill Frey','Keegan Lindsay','John Kincaid','Anthony Dominguez'],
-              'Joplin': ['Preston Golden','Chris Williams','Claudia Alexander','Andrew JOHNSON','wesley standridge','Spencer Bailey'],
+              'Joplin': ['Preston Golden','Chris Williams','Claudia Alexander','Andrew JOHNSON','wesley standridge','Spencer Bailey','Kriss Williams'],
               'Fort Smith': ['Solomon Grant','Michael Cuevas','Brandon Rosales','Josh Oliver','Noah Simkins','Bryan bGuerra@roofingforce.com'],
               'Mena': ['David Ward','Dusty Ericksen','Adrianna Davis'],
               'St Louis': ['Mike Youngblood','Jeremy Dickerson'],
