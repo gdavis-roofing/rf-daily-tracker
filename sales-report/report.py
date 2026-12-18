@@ -285,7 +285,8 @@ for i, r in enumerate(lb, 1):
 out.append('<h2>Leaderboard — month to date</h2>' + table(['#', 'Rep', 'Office', 'MTD $', 'Jobs', 'YTD $', 'Jobs', 'YTD ins / retail'], rows, num=(0, 3, 4, 5, 6)))
 
 # ---------- office overview + rep pages ----------
-OFFICE_HTML, REP_HTML = {}, {}
+OFFICE_HTML, REP_HTML, REP_HTML_MGR = {}, {}, {}
+OFFICE_MANAGERS = {'Solomon Grant': 'Fort Smith', 'Brett Primm': 'Wichita'}   # their weekly packet also has every rep in their office
 def cr_val(x): return round(100 * x['won'] / x['ran']) if x['ran'] else None
 def cr_cell(x):
     if not x['ran']: return '<span class="mut">—</span>'
@@ -446,7 +447,7 @@ for o in OFFICES:
         else:
             pg.append('<p class="grn">Every open lead has a dated next step.</p>' if x['open'] else '')
 
-        out.extend([p.replace('@@COACH@@', coach_mgr) for p in pg]); REP_HTML[r] = (o, [p.replace('@@COACH@@', coach_rep) for p in pg])
+        out.extend([p.replace('@@COACH@@', coach_mgr) for p in pg]); REP_HTML[r] = (o, [p.replace('@@COACH@@', coach_rep) for p in pg]); REP_HTML_MGR[r] = [p.replace('@@COACH@@', coach_mgr) for p in pg]
 # ---------- lead sources ----------
 rows = []
 for k, v in sorted(src.items(), key=lambda kv: -kv[1][3]):
@@ -487,11 +488,18 @@ manifest = []
 for r, (o, pages) in REP_HTML.items():
     head = (f'<h1>{E(short(r))} — weekly sales report</h1><div class="sub">{TODAY.strftime("%A, %B %-d, %Y")} · {o} · from EaveSide · questions? ask George or Rick</div>')
     ovp = list(OFFICE_HTML[o]); ovp[0] = ovp[0].replace('<div class="pb"></div>', '', 1)
-    body = head + '\n'.join(ovp + pages)
+    extra = []
+    if OFFICE_MANAGERS.get(r) == o:
+        team = [t for t, (to, _) in REP_HTML.items() if to == o and t != r]
+        if team:
+            extra.append(f'<div class="pb"></div><div class="band">Your team — {o}</div><p>Pages for each rep in your office, with coaching points for your one-on-ones: {", ".join(E(short(t)) for t in team)}.</p>')
+            for t in team: extra += REP_HTML_MGR[t]
+        head = head.replace('weekly sales report', 'weekly sales report (office manager)')
+    body = head + '\n'.join(ovp + pages + extra)
     slug = _re.sub(r'[^a-z0-9]+', '-', short(r).lower()).strip('-')
     fn = D + f'reps/{slug}-{TODAY}.html'
     open(fn, 'w').write(f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body>{body}</body></html>')
-    manifest.append({'rep': short(r), 'office': o, 'email': rep_email(r), 'html': fn, 'pdf': fn[:-5] + '.pdf'})
+    manifest.append({'rep': short(r), 'office': o, 'email': rep_email(r), 'html': fn, 'pdf': fn[:-5] + '.pdf', 'office_manager': OFFICE_MANAGERS.get(r) == o})
 json.dump(manifest, open(D + 'reps/manifest.json', 'w'), indent=1)
 print('rep packets', len(manifest))
 
