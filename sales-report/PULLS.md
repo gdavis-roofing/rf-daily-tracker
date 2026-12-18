@@ -61,3 +61,10 @@ Don't repeat a bullet report.py already writes. Custom coaching is listed first,
 ```
 NODE_PATH=$(npm root -g) node pdf.js <abs html path> <abs pdf path>
 ```
+
+## Weekly rep packets
+Every report.py run also writes:
+- `<data_dir>/reps/<rep-slug>-<date>.html`: that rep's office overview, then their own pages, with "Your focus this week" (rep-facing) in place of the manager coaching.
+- `<data_dir>/reps/manifest.json`: `[{rep, office, email, html, pdf}]`. The emails were confirmed by George on 12/18 (first initial + last name @roofingforce.com; Ricky Davis Jr. = rmdavis@).
+
+In talk.json, `reps[<name>].focus` adds rep-facing items. Write those to the rep, in second person, with no manager-only remarks. Render each packet with pdf.js to the `pdf` path in the manifest.
