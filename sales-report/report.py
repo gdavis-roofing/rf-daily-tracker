@@ -39,7 +39,7 @@ def central_date(s):
 # ---------- load ----------
 sold = json.load(open(D + 'sold.json'))
 ins_ids = set(json.load(open(D + 'insurance_ids.json')))
-profit = json.load(open(D + 'profit.json'))
+profit = None   # replaced by closed_profit.json (margin on closed jobs)
 ar = json.load(open(D + 'ar.json'))
 cohort = json.load(open(D + 'jobs_cohort.json'))
 leads = json.load(open(D + 'leads.json'))
@@ -90,11 +90,15 @@ for s in sold:
         rep[r]['ytd_ins' if s['_ins'] else 'ytd_ret'] += s['_amt']
 
 # margin (last 90 days)
-if isinstance(profit, list):
-    for p in profit:
-        if p.get('profit_missing') or p.get('rep') not in SALES_SET: continue
-        rep[p['rep']]['m_rev'] += p.get('contract_amount') or 0
-        rep[p['rep']]['m_gp'] += p.get('gross_profit') or 0
+# margin on CLOSED jobs: installed in the last 90 days, paid in full, actual (not estimated) costs
+closed = json.load(open(D + 'closed_profit.json')) if os.path.exists(D + 'closed_profit.json') else []
+closed_ok = [c for c in closed if c.get('cost_basis') == 'actual' and not c.get('profit_missing') and (c.get('net_revenue') or c.get('contract_amount'))]
+closed_skip = len(closed) - len(closed_ok)
+for c in closed_ok:
+    if c['rep'] not in SALES_SET: continue
+    rv = c.get('net_revenue') or c.get('contract_amount') or 0
+    rep[c['rep']]['m_rev'] += rv; rep[c['rep']]['m_gp'] += c.get('gross_profit') or 0
+    rep[c['rep']]['m_gpc'] += c.get('gross_profit_after_commission') or 0; rep[c['rep']]['m_n'] += 1
 
 # close rate: appointment ran (inspection, estimate, proposal or signed; appointment date when present), window 90 days ending 14 days ago
 CR_A, CR_B = TODAY - dt.timedelta(days=104), TODAY - dt.timedelta(days=14)
@@ -302,12 +306,14 @@ def stl_cell(x):
     return f'<span class="{"red" if m > 60 else ("amb" if m > 15 else "")}">{fmt_min(m)}</span>'
 def pct_cls(p): return 'red' if p >= 70 else ('amb' if p >= 40 else '')
 def marg(x): return (100 * x['m_gp'] / x['m_rev']) if x['m_rev'] else None
+def marg_c(x): return (100 * x['m_gpc'] / x['m_rev']) if x['m_rev'] else None
 def nfail(x): return int(x['ns_none'] + x['ns_over'] + x['ns_nodate'])
 def pfail(x): return round(100 * nfail(x) / x['open']) if x['open'] else 0
 def pct_chg(c, l): return round(100 * (c - l) / l) if l else None
 
 team_cr = round(100 * cr_team[1] / cr_team[0]) if cr_team[0] else 0
-t_rev = sum(rep[r]['m_rev'] for r in SALES); t_gp = sum(rep[r]['m_gp'] for r in SALES)
+t_rev = sum(rep[r]['m_rev'] for r in SALES); t_gp = sum(rep[r]['m_gp'] for r in SALES); t_gpc = sum(rep[r]['m_gpc'] for r in SALES)
+team_mc = 100 * t_gpc / t_rev if t_rev else 0
 team_m = 100 * t_gp / t_rev if t_rev else 0
 mtd_rank = {r: i for i, r in enumerate(sorted([r for r in SALES if rep[r]['Month to date']], key=lambda r: -rep[r]['Month to date']), 1)}
 leads_by = collections.defaultdict(list)
@@ -332,7 +338,7 @@ def auto_points(r):
     pc = pct_chg(ytd, ly_ytd)
     if pc is not None and 10 <= pc <= 300 and ytd > 50000: good.append(f'Year to date {money(ytd)}, up {pc}% on last year ({money(ly_ytd, True)}).')
     if cr is not None and x['ran'] >= 5 and cr >= team_cr + 10: good.append(f'Close rate {cr}% ({int(x["won"])} of {int(x["ran"])}) vs team {team_cr}%.')
-    if m is not None and m >= team_m + 5 and x['m_rev'] > 20000: good.append(f'Margin {m:.0f}% on the last 90 days of sales (team {team_m:.0f}%).')
+    if m is not None and m >= team_m + 5 and x['m_rev'] > 20000: good.append(f'Margin {m:.0f}% on {int(x["m_n"])} closed jobs, {marg_c(x):.0f}% after commission (team {team_m:.0f}% / {team_mc:.0f}%).')
     if x['open'] >= 3 and pfail(x) <= 20: good.append(f'Clean pipeline: {nfail(x)} of {int(x["open"])} open leads missing a dated next step.')
     if sm is not None and sm <= 15 and len(x['stl']) >= 3: good.append(f'Fast to the lead: median {fmt_min(sm)} to first contact.')
     if x['ar'] and not x['ar_30']: good.append(f'No AR over 30 days ({money(x["ar"])} open, all current).')
@@ -358,7 +364,7 @@ def auto_points(r):
     if (sm is not None and sm > 60) or x['nocontact30'] >= 3: coach.append('Call new leads within 15 minutes and log it (door-knock leads: log the visit).'); focus.append('Call new leads within 15 minutes and log the call, text or visit in EaveSide.')
     if not mtd and month_pct > 33 and (x['open'] or ytd): bad.append(f'No sales yet this month ({month_pct}% of the month gone).')
     if pc is not None and pc <= -20 and ly_ytd > 50000: bad.append(f'Year to date {money(ytd)}, down {-pc}% on last year ({money(ly_ytd, True)}).')
-    if m is not None and m < team_m - 7 and x['m_rev'] > 20000: bad.append(f'Margin {m:.0f}% vs team {team_m:.0f}%. Check discounting.')
+    if m is not None and m < team_m - 7 and x['m_rev'] > 20000: bad.append(f'Margin {m:.0f}% on {int(x["m_n"])} closed jobs ({marg_c(x):.0f}% after commission) vs team {team_m:.0f}%. Review pricing and job costs on the jobs below.')
     if x['jumbo']: bad.append(f'{int(x["jumbo"])} lead(s) valued at $1M+, likely a data error; verify.')
     if x['props'] and cr:
         coach.append(f'Pipeline: {int(x["props"])} open proposal(s) worth {money(x["props$"])}; at their close rate that\'s about {money(x["props$"]*cr/100)}. Ask which ones sign this month.')
@@ -386,10 +392,10 @@ for o in OFFICES:
     for r in reps_o:
         x = rep[r]
         rows.append([f'<b>{E(short(r))}</b>', money(x['Month to date']) if x['Month to date'] else '—', money(x['Year to date']), cr_cell(x),
-                     f'{marg(x):.0f}%' if marg(x) is not None else '—', f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', stl_cell(x),
+                     f'{marg(x):.0f}% / {marg_c(x):.0f}%' if marg(x) is not None else '—', f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', stl_cell(x),
                      f'<span class="red">{money(x["ar_30$"], True)}</span>' if x['ar_30'] else '—', money(x['nsub$'], True) if x['nsub'] else '—',
                      f'<span class="{pct_cls(pfail(x))}">{nfail(x)}/{int(x["open"])}</span>' if x['open'] else '—', f'<span class="red">{int(x["noupdate"])}</span>' if x['noupdate'] else '—'])
-    ov.append('<h3>Rep scorecard</h3>' + table(['Rep', 'MTD', 'YTD', 'Close rate (90d)', 'Margin', 'Open proposals', 'Speed to lead', 'AR 30+', 'Not submitted', 'Leads failing', 'Appts no update'], rows, num=(1, 2, 7, 8)))
+    ov.append('<h3>Rep scorecard</h3>' + table(['Rep', 'MTD', 'YTD', 'Close rate (90d)', 'Margin closed (pre / post comm.)', 'Open proposals', 'Speed to lead', 'AR 30+', 'Not submitted', 'Leads failing', 'Appts no update'], rows, num=(1, 2, 7, 8)))
     if T_OFF.get(o): ov.append('<h3>Office notes</h3>' + T_OFF[o])
 
     out.extend(ov); OFFICE_HTML[o] = list(ov)
@@ -404,7 +410,7 @@ for o in OFFICES:
         pg.append(f'<div class="kpis">{tiles}</div>')
         ytd = x['Year to date']; mix = x['ytd_ins'] / ytd if ytd else None
         cr = cr_val(x); m = marg(x)
-        stats = [('Close rate (90d)', cr_cell(x), f'team {team_cr}%'), ('Margin (90d)', f'{m:.0f}%' if m is not None else '—', f'team {team_m:.0f}%'),
+        stats = [('Close rate (90d)', cr_cell(x), f'team {team_cr}%'), ('Margin, closed jobs (90d)', f'{m:.0f}% <span class="small">/ {marg_c(x):.0f}% after comm.</span>' if m is not None else '—', f'{int(x["m_n"])} jobs · team {team_m:.0f}% / {team_mc:.0f}%'),
                  ('Sells (YTD)', f'{round(100*mix)}% ins / {100-round(100*mix)}% retail' if mix is not None else '—', ''),
                  ('Open proposals', f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', f'expect ≈ {money(x["props$"]*cr/100, True)}' if x['props'] and cr else ''),
                  ('Speed to lead', stl_cell(x), f'{int(x["new30"])} new leads (30d)'),
@@ -419,6 +425,11 @@ for o in OFFICES:
         coach_mgr = (f'<div class="coach"><div class="ch">Coaching — what to talk about</div><ol>' + ''.join(f'<li>{c}</li>' for c in coach) + '</ol></div>') if coach else ''
         coach_rep = (f'<div class="coach"><div class="ch">Your focus this week</div><ol>' + ''.join(f'<li>{c}</li>' for c in focus) + '</ol></div>') if focus else '<div class="coach"><div class="ch">Your focus this week</div><p>Keep it up: no open items this week.</p></div>'
         pg.append('@@COACH@@')
+        lowm = sorted([c for c in closed_ok if c['rep'] == r and (c.get('margin_pct') or 0) < 30], key=lambda c: c.get('margin_pct') or 0)
+        if lowm:
+            rows = [[f'<a href="{LINK}{c["job_id"]}">{E(c.get("customer_name") or "")}</a>', (c.get('date') or '')[:10], money(c.get('net_revenue') or c.get('contract_amount')), money(c.get('gross_profit')),
+                     f'<span class="red">{c.get("margin_pct") or 0:.0f}%</span>', money(c.get('gross_profit_after_commission'))] for c in lowm]
+            pg.append('<h3>Closed jobs under 30% margin (last 90 days)</h3>' + table(['Customer', 'Installed', 'Revenue', 'Gross profit', 'Margin', 'Profit after comm.'], rows, num=(2, 3, 4, 5)))
         if nsub_by[r]:
             rows = [[f'<a href="{LINK}{j["job_id"]}">{E(j.get("customer_name") or "")}</a>', E(j.get('address') or ''), j.get('signed_on') or '', f'{(TODAY - dt.date.fromisoformat(j["signed_on"][:10])).days}' if j.get('signed_on') else '', money(j.get('contract_amount'))] for j in sorted(nsub_by[r], key=lambda j: -(j.get('contract_amount') or 0))]
             pg.append('<h3>Signed, not submitted</h3>' + table(['Customer', 'Address', 'Signed', 'Days', 'Contract'], rows, num=(3, 4)))
@@ -462,7 +473,7 @@ out.append(f'''<h2>How this was built</h2><ul class="small">
 <li>Only sales reps (role Sales) and the selling managers Mike Youngblood, Brett Primm, Solomon Grant and Bryan Hebert are shown. Company tiles on page 1 include every sold job.</li>
 <li>Close rate = signed ÷ appointments run, for appointments in {CR_A.strftime("%b %-d")} – {CR_B.strftime("%b %-d")} (90 days, ending 14 days ago so new deals have time to close). "Run" = an inspection, estimate, proposal or signature exists on the job; Unqualified jobs are excluded. EaveSide has no lost-reason field, so no other leads are excluded. Fewer than 5 appointments shows grey "low vol". Team: {team_cr}%.</li>
 <li>Expected from proposals = open proposal $ × the rep's close rate. Proposals of $1M or more are left out as likely data errors ({sum(int(rep[r]["jumbo"]) for r in SALES)} found).</li>
-<li>Margin = gross profit ÷ contract on jobs approved in the last 90 days, from the EaveSide job P&amp;L. Speed to lead = median minutes from lead creation to the first call, text or email, for leads created in the last 30 days (red over 1 hour, orange over 15 minutes).</li>
+<li>Margin = gross profit ÷ revenue on CLOSED jobs only: installed in the last 90 days, paid in full, with actual (not estimated) costs, from the EaveSide job P&amp;L ({len(closed_ok)} jobs; {closed_skip} closed jobs left out for estimated, mixed or missing costs). Shown before and after the rep's commission. Speed to lead = median minutes from lead creation to the first call, text or email, for leads created in the last 30 days (red over 1 hour, orange over 15 minutes).</li>
 <li>AR = EaveSide receivables, {len(inv)} open invoices totalling {money(ar_tot)} company-wide; {money(sum(i["balance_due"] for i in ar_sales))} sits with sales reps and {money(sum(i["balance_due"] for i in ar_other))} with others (not shown). "$0 collected" = no payment at all on the invoice.</li>
 <li>Next step = the lead's open EaveSide task. {len(unassigned)} leads have no rep and are not counted here. Test and demo leads are excluded.</li></ul>''')
 

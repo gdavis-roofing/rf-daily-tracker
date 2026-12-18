@@ -14,9 +14,9 @@ Dates below use these names:
 - C200 = TODAY minus 200 days
 - A14 = TODAY minus 14 days
 
-## 1. sold.json, profit.json, insurance_ids.json
+## 1. sold.json, closed_profit.json, insurance_ids.json
 1. Sold jobs. Call `list_sold_jobs` date="approved" payment="all" for each calendar month from LY0 through TODAY. Each call caps at 500 rows: if a month returns truncated=true or exactly 500 rows, split it in halves and pull again. Write `sold.json` as an array of `{job_id, job_number, customer_name, address, date (approved date), rep, office, status, contract_amount, balance_due}`, deduped by job_id.
-2. Profit. Call `list_sold_jobs` from=P90 to=TODAY include_profit=true. Write `profit.json` as an array of `{job_id, rep, contract_amount, gross_profit, margin_pct, cost_basis, commission_projected, gross_profit_after_commission, profit_missing}`.
+2. Closed-job margin. Call `list_sold_jobs` date="installed" payment="paid" from=P90 to=TODAY include_profit=true. These are jobs installed in the last 90 days and paid in full. It caps at 300 jobs: if it returns 300, split the window and pull again. Write `closed_profit.json` as an array of the jobs, keeping every field (job_id, customer_name, date, rep, status, contract_amount, net_revenue, gross_profit, margin_pct, cost_basis, commission_projected, gross_profit_after_commission, profit_missing). report.py uses only cost_basis == "actual" rows.
 3. Insurance flag. Call `list_jobs` insurance=true include_finished=true include_dead=true limit=200 sort="created", paging with offset=next_offset until next_offset is gone. Write `insurance_ids.json` as an array of job_ids. The count must equal `total`.
 
 ## 2. ar.json
