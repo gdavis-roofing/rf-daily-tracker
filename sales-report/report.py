@@ -478,7 +478,7 @@ open(D + f'Sales-Manager-Report-{TODAY}.html', 'w').write(f'<!DOCTYPE html><html
 # ---------- weekly rep packets: their office overview + their own pages (rep-facing coaching) ----------
 import re as _re
 os.makedirs(D + 'reps', exist_ok=True)
-EMAIL_OVERRIDE = {'Ricky Davis Jr.': ''}   # '' = no address known; rdavis@ is Rick Sr.
+EMAIL_OVERRIDE = {'Ricky Davis Jr.': 'rmdavis@roofingforce.com'}   # rdavis@ is Rick Sr.
 def rep_email(n):
     if n in EMAIL_OVERRIDE: return EMAIL_OVERRIDE[n]
     n = short(n).replace('Jr.', '').replace('Sr.', '').split()
