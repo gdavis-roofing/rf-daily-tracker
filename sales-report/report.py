@@ -499,7 +499,7 @@ for r, (o, pages) in REP_HTML.items():
     slug = _re.sub(r'[^a-z0-9]+', '-', short(r).lower()).strip('-')
     fn = D + f'reps/{slug}-{TODAY}.html'
     open(fn, 'w').write(f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{CSS}</style></head><body>{body}</body></html>')
-    manifest.append({'rep': short(r), 'office': o, 'email': rep_email(r), 'html': fn, 'pdf': fn[:-5] + '.pdf', 'office_manager': OFFICE_MANAGERS.get(r) == o})
+    manifest.append({'rep': short(r), 'office': o, 'email': rep_email(r), 'html': fn, 'pdf': fn[:-5] + '.pdf', 'office_manager': bool(extra)})
 json.dump(manifest, open(D + 'reps/manifest.json', 'w'), indent=1)
 print('rep packets', len(manifest))
 
