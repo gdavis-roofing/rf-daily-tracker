@@ -15,6 +15,7 @@ Outputs can be big: extract only what you need (write raw output to a scratch fi
 
 ## Company rules (don't flag these)
 - The $400 self-gen bonus is paid to the rep, is NOT a job cost and is NOT counted against the rep's commission (EaveSide notes it as "Excluded $400 of Other Direct Cost — Review from hitting commission. Reason: self gen"). Never flag it. Leave it out of other costs and add it back when you work out actual GP. Record it as "selfgen": 400 on the job.
+- Commission cap: if the job's margin BEFORE commission (actual GP ÷ revenue, with the $400 self-gen added back) is not over 34%, commission is capped at 4% of revenue. Flag COMMISSION_MISMATCH whenever commission booked or paid is above that cap. Always record commission_booked, commission_paid (if shown), commission_computed and pre_commission_margin_pct on the job.
 - Final commission is only paid after final payment is received. Commission paid before close is an advance: flag it only if booked or paid is ABOVE what EaveSide computes (COMMISSION_MISMATCH), or if final commission was paid while a balance is still due. Always record balance_due.
 
 ## Checks (use these codes)

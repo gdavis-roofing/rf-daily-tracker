@@ -78,6 +78,17 @@ for r in rows:
             else:
                 keep = [dict(i, amount=g) if i.get('code') == 'GP_GAP' else i for i in keep]
     r['issues'] = keep
+# commission cap: margin before commission not over 34% -> commission capped at 4% of revenue
+CAP_MARGIN, CAP_RATE = 34.0, 0.04
+for r in rows:
+    rev = r.get('revenue') or 0
+    m_pre = r.get('act_gp_pct')
+    booked = max(r.get('commission_booked') or 0, r.get('commission_paid') or 0)
+    if rev and m_pre is not None and m_pre <= CAP_MARGIN and booked > CAP_RATE * rev + 1:
+        cap = CAP_RATE * rev
+        if not any(i.get('code') == 'COMMISSION_MISMATCH' and 'cap' in (i.get('detail') or '').lower() for i in r.get('issues') or []):
+            r.setdefault('issues', []).append({'code': 'COMMISSION_MISMATCH', 'owner': 'bookkeeper', 'amount': round(booked - cap, 2),
+                'detail': f"Margin before commission is {m_pre:.1f}% (not over 34%), so commission is capped at 4% = ${cap:,.2f}; booked/paid ${booked:,.2f} is ${booked - cap:,.2f} over the cap."})
 for r in rows:
     # a draft primary estimate whose price matches the contract (common on jobs carried over from AccuLynx) is housekeeping, not a fix
     _draft = lambda i: i.get('code') == 'PRIMARY_MISMATCH' and not (i.get('amount') or 0)
@@ -147,7 +158,7 @@ doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></h
 <h1>Pre-close check: fix it before it closes</h1>
 <div class=sub>Invoiced jobs in Ready to collect and Wrapping up · {TODAY:%b %-d, %Y} · for George &amp; Rick</div>
 <div class=box><b>Rule:</b> closed jobs are never edited. Every adjustment (estimate, costs, receipts, labor, invoices, commission) is made <b>before</b> the job moves to closed and <b>before the rep's final commission is paid</b>. A job is clear only when nothing below is open for it <b>and final payment has been received</b>; final commission is never paid before that.<br>
-<b>Commission:</b> payments made before close are treated as advances; the check flags commission booked or paid <b>above</b> what EaveSide computes. <b>The $400 self-gen bonus</b> is not a job cost and is not counted against the rep's commission: it is taken out of costs and added back to GP here, and never flagged.</div>
+<b>Commission:</b> if the margin before commission is not over 34%, commission is capped at 4% of revenue. Payments made before close are treated as advances; the check flags commission booked or paid <b>above</b> what EaveSide computes. <b>The $400 self-gen bonus</b> is not a job cost and is not counted against the rep's commission: it is taken out of costs and added back to GP here, and never flagged.</div>
 {tiles}
 <table style='width:55%'><tr><th>Problem</th><th class=n>Jobs</th></tr>{cnt}</table>
 <h2>Fix these first — biggest dollars at stake</h2>
