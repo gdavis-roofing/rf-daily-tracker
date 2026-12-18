@@ -30,9 +30,11 @@ LABEL = {
 }
 ORDER = list(LABEL)
 
+# who owns each kind of fix (George, Dec 2026): Tabitha Schulze is the bookkeeper, Marvin Rangel Ramirez the operations manager
+BK, OPS = 'Bookkeeper (Tabitha)', 'Operations (Marvin)'
 def owner_group(o):
     o = (o or '').lower()
-    for k, g in [('book', 'Bookkeeper'), ('production', 'Production'), ('rep', 'Rep'), ('estimat', 'Rep'),
+    for k, g in [('book', BK), ('production', OPS), ('operation', OPS), ('rep', 'Rep'), ('estimat', 'Rep'),
                  ('office', 'Office'), ('bought', 'Office')]:
         if k in o:
             return g
@@ -148,7 +150,7 @@ tiles = f"""<div class=tiles>
 
 cnt = ''.join(f"<tr><td>{E(LABEL.get(c, c))}</td><td class=n>{n}</td></tr>" for c, n in sorted(code_n.items(), key=lambda x: -x[1]))
 owners = ''
-for g in ['Bookkeeper', 'Production', 'Rep', 'Office']:
+for g in [BK, OPS, 'Rep', 'Office']:
     items = own.get(g) or []
     if not items:
         continue
@@ -191,7 +193,7 @@ doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></h
 open(D + f'Pre-Close-Check-{TODAY}.html', 'w').write(doc)
 
 top = ''.join(f"<li><b>{nm(r)}</b> ({E(r.get('rep') or '')}): {E(', '.join(LABEL.get(c, c) for c in r['_codes']))}</li>" for r in fix[:8])
-own_line = ' · '.join(f"{g}: {len(own[g])}" for g in ['Bookkeeper', 'Production', 'Rep', 'Office'] if own.get(g))
+own_line = ' · '.join(f"{g}: {len(own[g])}" for g in [BK, OPS, 'Rep', 'Office'] if own.get(g))
 email = f"""<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d1d1f">
 <p><b>Pre-close check — {TODAY:%a %b %-d}</b></p>
 <p>{len(rows)} invoiced jobs are waiting to close ({len(waiting)} more aren't invoiced yet and weren't checked). <b>{len(fix)} need fixes</b> before they close and before final commission is paid; <b>{len(clear)} are clear</b> (paid in full, ready to close and pay final commission) and <b>{len(wait)}</b> have no fixes but are still waiting on final payment.</p>
