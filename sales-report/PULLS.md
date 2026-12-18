@@ -46,6 +46,10 @@ Keep appointments that have a job_id and are not cancelled. Skip test customers 
 
 Write an array of `{job_id, customer_name, city, appt_date, appt_time, appt_title, rep, has_note_after, has_photo_after, has_estimate, last_update_at, errors}`.
 
+## 6. closed_fin.json (margin leaks: estimated vs actual GP; runs after block 1)
+For every job in `closed_profit.json` with cost_basis == "actual", call `get_job_financials` job_id=<id> (read-only). Split the jobs across about 4 parallel subagents; each writes its part with python and reports counts only. Keep these fields from each result, merged with the job's {job_id, job_number, customer_name, rep, date} from closed_profit.json: contract_amount, margin_revenue, margin_costs, material_cost, material_actual, labor_cost, crew_pay_total, additional_costs, total_costs, recorded_costs, estimate_budget_costs, cost_parts, gross_profit, margin_pct, cost_basis, costs_incomplete, cost_data_known, actual_cost_data_known, commission_projected, gross_profit_after_commission, invoiced_total, collected_total. If a call errors, write {"job_id": ..., "error": "..."} for it. Combine into `closed_fin.json` (an array); the count must equal the number of actual-cost jobs.
+report.py compares each job's actual gross profit with its estimate budget (estimated GP = revenue − estimate_budget_costs). ANY job that finished under its estimated GP is a margin leak (George's rule: flag every slip). It adds a company "Margin leaks" page, a "GP vs estimate" scorecard column, and a red margin-leak table plus a coaching item on each rep's page. If closed_fin.json is missing, those parts are skipped.
+
 ## Talking points: talk.json (written by the run, optional)
 Format:
 `{"top5": "<h2>Top 5 for George &amp; Rick today</h2><ol>…</ol>", "office": {"Kansas City": "<ul>…</ul>", ...}, "reps": {"<rep name exactly as in SALES>": {"good": [...], "bad": [...], "coach": [...]}}}`
@@ -84,7 +88,7 @@ Window: the previous business day. On Monday it covers Friday through Sunday.
 
 ## Monthly ranking (rank.py)
 AS_OF = the last day of the previous month.
-1. Run the 5 pull blocks above, then `python3 report.py <data_dir> <AS_OF>`. It writes rep_metrics.json and reps/manifest.json as of AS_OF.
+1. Run the 6 pull blocks above, then `python3 report.py <data_dir> <AS_OF>`. It writes rep_metrics.json and reps/manifest.json as of AS_OF.
 2. Closed jobs year to date: call `list_sold_jobs` date="installed" payment="paid" include_profit=true from Jan 1 of AS_OF's year to AS_OF, split into windows of at most 3 months. Each call caps at 300 jobs: split further if one hits 300. Write the combined jobs, deduped by job_id, to `closed_ytd.json`.
 3. Optionally write `rank_notes.json` as `{"<rep>": "why"}`, a specific one-line reason per rep. Otherwise rank.py writes one from the numbers.
 4. Run `python3 sales-report/rank.py <data_dir> <AS_OF>` and render `Rep-Ranking-<AS_OF>.html` with pdf.js.
