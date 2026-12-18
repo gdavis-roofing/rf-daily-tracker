@@ -69,4 +69,4 @@ Every report.py run also writes:
 
 In talk.json, `reps[<name>].focus` adds rep-facing items. Write those to the rep, in second person, with no manager-only remarks. Render each packet with pdf.js to the `pdf` path in the manifest.
 
-Office managers (`OFFICE_MANAGERS` in report.py): Solomon Grant (Fort Smith) and Brett Primm (Wichita). Their packet also has a "Your team" section, with every other rep's pages in their office, including the manager coaching points. In the manifest these are marked `office_manager: true`.
+Office managers (`OFFICE_MANAGERS` in report.py): Solomon Grant (Fort Smith), Brett Primm (Wichita) and Mike Youngblood (St Louis). Their packet also has a "Your team" section, with every other rep's pages in their office, including the manager coaching points. In the manifest these are marked `office_manager: true`.

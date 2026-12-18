@@ -286,7 +286,7 @@ out.append('<h2>Leaderboard — month to date</h2>' + table(['#', 'Rep', 'Office
 
 # ---------- office overview + rep pages ----------
 OFFICE_HTML, REP_HTML, REP_HTML_MGR = {}, {}, {}
-OFFICE_MANAGERS = {'Solomon Grant': 'Fort Smith', 'Brett Primm': 'Wichita'}   # their weekly packet also has every rep in their office
+OFFICE_MANAGERS = {'Solomon Grant': 'Fort Smith', 'Brett Primm': 'Wichita', 'Mike Youngblood': 'St Louis'}   # their weekly packet also has every rep in their office
 def cr_val(x): return round(100 * x['won'] / x['ran']) if x['ran'] else None
 def cr_cell(x):
     if not x['ran']: return '<span class="mut">—</span>'
