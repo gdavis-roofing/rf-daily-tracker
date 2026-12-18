@@ -78,17 +78,24 @@ for r in rows:
             else:
                 keep = [dict(i, amount=g) if i.get('code') == 'GP_GAP' else i for i in keep]
     r['issues'] = keep
-# commission cap: margin before commission not over 34% -> commission capped at 4% of revenue
-CAP_MARGIN, CAP_RATE = 34.0, 0.04
+# Commission plan (% of revenue, by margin before commission, $400 self-gen added back):
+#   40% margin pays 10%; above 40 the extra margin is split 50/50 (42% -> 11%);
+#   below 40 it drops point for point (39% -> 9%, 37% -> 7%) down to 34% -> 4%;
+#   under 34% the rep has a guaranteed 4% (George/Rick may cut it if the rep really messed up).
+def plan_rate(m):
+    return 10 + (m - 40) / 2 if m >= 40 else (m - 30 if m >= 34 else 4.0)
 for r in rows:
     rev = r.get('revenue') or 0
     m_pre = r.get('act_gp_pct')
+    r['_plan'] = round(plan_rate(m_pre) * rev / 100, 2) if rev and m_pre is not None else None
     booked = max(r.get('commission_booked') or 0, r.get('commission_paid') or 0)
-    if rev and m_pre is not None and m_pre <= CAP_MARGIN and booked > CAP_RATE * rev + 1:
-        cap = CAP_RATE * rev
-        if not any(i.get('code') == 'COMMISSION_MISMATCH' and 'cap' in (i.get('detail') or '').lower() for i in r.get('issues') or []):
-            r.setdefault('issues', []).append({'code': 'COMMISSION_MISMATCH', 'owner': 'bookkeeper', 'amount': round(booked - cap, 2),
-                'detail': f"Margin before commission is {m_pre:.1f}% (not over 34%), so commission is capped at 4% = ${cap:,.2f}; booked/paid ${booked:,.2f} is ${booked - cap:,.2f} over the cap."})
+    if r['_plan'] is None or not booked:
+        continue
+    diff = booked - r['_plan']
+    if abs(diff) > 25 and not any(i.get('code') == 'COMMISSION_MISMATCH' and 'plan' in (i.get('detail') or '').lower() for i in r.get('issues') or []):
+        r.setdefault('issues', []).append({'code': 'COMMISSION_MISMATCH', 'owner': 'bookkeeper', 'amount': round(abs(diff), 2),
+            'detail': f"Margin before commission {m_pre:.1f}% pays {plan_rate(m_pre):.2f}% under the commission plan = ${r['_plan']:,.2f}; "
+                      f"booked/paid ${booked:,.2f} is ${abs(diff):,.2f} {'over' if diff > 0 else 'under'} plan."})
 for r in rows:
     # a draft primary estimate whose price matches the contract (common on jobs carried over from AccuLynx) is housekeeping, not a fix
     _draft = lambda i: i.get('code') == 'PRIMARY_MISMATCH' and not (i.get('amount') or 0)
@@ -154,11 +161,16 @@ first_t = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{E('; '.join(i.get
 clr = ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td>{'waiting on final payment (' + m(r.get('balance_due') or (r['_info'][0].get('amount') if r['_info'] else None)) + ')' if r['_state'] == 'WAIT' else '<span class=ok>paid in full: close &amp; pay final commission</span>'}</td></tr>" for r in sorted(clear + wait, key=lambda r: (r['_state'] != 'CLEAR', r.get('rep') or '')))
 errs = ''.join(f"<li>{nm(r)} — {E(r.get('summary') or 'could not check')}</li>" for r in err)
 
+low = sorted([r for r in rows if r.get('act_gp_pct') is not None and r['act_gp_pct'] < 34 and (r.get('revenue') or 0) > 0], key=lambda r: r['act_gp_pct'])
+low_t = ('<h2>Under 34% margin: rep gets the guaranteed 4% unless you decide otherwise (' + str(len(low)) + ' jobs)</h2>'
+         '<table><tr><th>Job</th><th class=n>Revenue</th><th class=n>Margin before commission</th><th class=n>4% commission</th></tr>'
+         + ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('act_gp_pct'))}</td><td class=n>{m(r['_plan'])}</td></tr>" for r in low)
+         + '</table>') if low else ''
 doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></head><body>
 <h1>Pre-close check: fix it before it closes</h1>
 <div class=sub>Invoiced jobs in Ready to collect and Wrapping up · {TODAY:%b %-d, %Y} · for George &amp; Rick</div>
 <div class=box><b>Rule:</b> closed jobs are never edited. Every adjustment (estimate, costs, receipts, labor, invoices, commission) is made <b>before</b> the job moves to closed and <b>before the rep's final commission is paid</b>. A job is clear only when nothing below is open for it <b>and final payment has been received</b>; final commission is never paid before that.<br>
-<b>Commission:</b> if the margin before commission is not over 34%, commission is capped at 4% of revenue. Payments made before close are treated as advances; the check flags commission booked or paid <b>above</b> what EaveSide computes. <b>The $400 self-gen bonus</b> is not a job cost and is not counted against the rep's commission: it is taken out of costs and added back to GP here, and never flagged.</div>
+<b>Commission plan</b> (% of revenue, by margin before commission): 40% → 10%; above 40 the extra is split 50/50 (42% → 11%); below 40 it drops point for point (37% → 7%) to 34% → 4%; under 34% the rep has a guaranteed 4% unless you decide to cut it. Payments made before close are treated as advances; the check flags commission booked or paid that differs from the plan. <b>The $400 self-gen bonus</b> is not a job cost and is not counted against the rep's commission: it is taken out of costs and added back to GP here, and never flagged.</div>
 {tiles}
 <table style='width:55%'><tr><th>Problem</th><th class=n>Jobs</th></tr>{cnt}</table>
 <h2>Fix these first — biggest dollars at stake</h2>
@@ -167,6 +179,7 @@ doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></h
 {owners}
 <h2 class=pb>Job index — {len(fix)} jobs to fix</h2>
 <table><tr><th>Job</th><th>Open problems</th><th class=n>GP est → actual</th><th class=n>$ at stake</th></tr>{blocks}</table>
+{low_t}
 <h2>No fixes needed — {len(clear)} ready to close &amp; pay final commission, {len(wait)} waiting on final payment</h2>
 <table><tr><th>Job</th><th class=n>Revenue</th><th class=n>GP est → actual</th><th>Status</th></tr>{clr}</table>
 <p class=s><b>Not checked yet — not invoiced ({len(waiting)} jobs):</b> costs may still be coming in; they'll be checked once invoiced. {E(', '.join(sorted(((r.get('customer_name') or '').strip() + ' (' + (r.get('rep') or 'no rep') + ')') for r in waiting)))}</p>
