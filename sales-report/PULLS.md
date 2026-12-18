@@ -70,3 +70,22 @@ Every report.py run also writes:
 In talk.json, `reps[<name>].focus` adds rep-facing items. Write those to the rep, in second person, with no manager-only remarks. Render each packet with pdf.js to the `pdf` path in the manifest.
 
 Office managers (`OFFICE_MANAGERS` in report.py): Solomon Grant (Fort Smith), Brett Primm (Wichita) and Mike Youngblood (St Louis). Their packet also has a "Your team" section, with every other rep's pages in their office, including the manager coaching points. In the manifest these are marked `office_manager: true`.
+
+## Daily appointment check (appt_check.py)
+Window: the previous business day. On Monday it covers Friday through Sunday.
+1. Call `get_calendar` everyone=true date=<first day> days=<1, or 3 on Monday> only="appointment". Keep customer appointments that have a job_id and are not cancelled.
+2. For each job (most recent appointment in the window as the reference time, America/Chicago), in parallel subagents:
+   - `get_job_activity` limit=30: has_note_after is true if a person logged a note, call, text, email or site visit after the appointment start. Automated notes, status changes and "Appt set for…" messages don't count.
+   - `list_job_photos`: has_photo_after is true if a photo was taken or created after the appointment start.
+   - `get_estimates`: has_estimate is true if any estimate exists.
+   - `list_job_tasks`: next_step = the open task with the earliest due date, as {title, due}, or null if there is no open task.
+3. Write `appts_day.json` as an array of `{job_id, customer_name, city, appt_date, appt_time, appt_title, rep, status_label, has_note_after, has_photo_after, has_estimate, next_step, errors}`.
+4. Run `python3 sales-report/appt_check.py <data_dir> <TODAY>`. It keeps the sales team only and writes `Appt-Check-<TODAY>.html` (render with pdf.js) and `appt_email.html` (the email body).
+
+## Monthly ranking (rank.py)
+AS_OF = the last day of the previous month.
+1. Run the 5 pull blocks above, then `python3 report.py <data_dir> <AS_OF>`. It writes rep_metrics.json and reps/manifest.json as of AS_OF.
+2. Closed jobs year to date: call `list_sold_jobs` date="installed" payment="paid" include_profit=true from Jan 1 of AS_OF's year to AS_OF, split into windows of at most 3 months. Each call caps at 300 jobs: split further if one hits 300. Write the combined jobs, deduped by job_id, to `closed_ytd.json`.
+3. Optionally write `rank_notes.json` as `{"<rep>": "why"}`, a specific one-line reason per rep. Otherwise rank.py writes one from the numbers.
+4. Run `python3 sales-report/rank.py <data_dir> <AS_OF>` and render `Rep-Ranking-<AS_OF>.html` with pdf.js.
+Fixed rules live in rank.py: EXCLUDE (Adrianna Davis), UNRANKED_MANAGERS (Solomon Grant) and CONTEXT (Dusty Ericksen's storm year).
