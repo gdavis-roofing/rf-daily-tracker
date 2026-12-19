@@ -13,6 +13,16 @@ Outputs can be big: extract only what you need (write raw output to a scratch fi
 5. If crew pay > labor budget: list_crew_assignments / get_job_activity to see if there is a revised labor order or a note explaining it.
 6. If other costs > 0: get_job_activity (or financial notes) to see what they are. Look for commission, self-gen, bonus, a check to a rep, paint/material for another job, dumpster, permit.
 
+## Reconciliation clean? (every invoiced job, always record it)
+George's goal: if everything is entered correctly, the job's EaveSide reconciliation comes out clean, and a job only closes once it does. For every invoiced job, record a "recon" object from get_job_material_reconciliation(job_id) and list_crew_assignments(job_id):
+- run=null (no saved run) or enabled=false → "recon": {"run": false}. Do not run it yourself (read-only).
+- Otherwise: {"run": true, "saved_at", "incomplete", "docs_pending" (documents_pending), "docs_failed" (documents_failed), "unreviewed" (unreviewed_lines),
+  "unmatched_n" (count of unmatched_invoice_lines), "unmatched_amt" (sum of their amounts),
+  "budget_no_cost": [{"line": description, "est": estimated_amount}] for material-category estimate lines with estimated_amount > 100 and charged_amount null,
+  "crew_tab" (sum of crew_pay on assignments, skip nulls), "crew_posted" (crew_pay_total from get_job_financials),
+  "hand_entries": a list of costs entered by hand in EaveSide ("Entered here") ONLY if a read tool shows the cost source; otherwise null}.
+The report decides "clean" from these fields; don't add issue codes for them.
+
 ## Who owns what
 - Bookkeeper = Tabitha Schulze (costs, receipts, coding, commission tool).
 - Operations manager = Marvin Rangel Ramirez (crew pay, labor orders, punch lists, purchase orders, GP-gap notes). Use owner "operations" for anything the brief used to call production or production manager.
@@ -43,6 +53,7 @@ Warranty / no-contract jobs: only check costs (COSTS_INCOMPLETE, MISSING_RECEIPT
 Write JSON to the path given: a list, one object per job:
 {"job_id","job_number","customer_name","rep","stage","work_type","revenue","est_gp_pct","act_gp_pct","gp_gap_dollars","balance_due",
  "issues":[{"code","owner","detail (one plain sentence with $ amounts)","amount"}],
+ "recon": {...see "Reconciliation clean?"},
  "status": "CLEAR" (no fix issues) | "FIX" | "ERROR", "summary": "one short sentence"}
 Be specific in details (names, $ amounts, invoice numbers). Don't invent: if you couldn't verify something, say "could not verify".
 When done, reply ONLY with: jobs checked, CLEAR count, FIX count, and the 5 biggest problems in one line each. Do not paste the JSON.

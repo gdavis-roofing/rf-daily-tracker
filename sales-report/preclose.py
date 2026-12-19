@@ -98,6 +98,33 @@ for r in rows:
         r.setdefault('issues', []).append({'code': 'COMMISSION_MISMATCH', 'owner': 'bookkeeper', 'amount': round(abs(diff), 2),
             'detail': f"Margin before commission {m_pre:.1f}% pays {plan_rate(m_pre):.2f}% under the commission plan = ${r['_plan']:,.2f}; "
                       f"booked/paid ${booked:,.2f} is ${abs(diff):,.2f} {'over' if diff > 0 else 'under'} plan."})
+# Reconciliation clean? (George, Dec 2026: "if everything is entered correctly the reconciliation on EaveSide comes out clean").
+# Each job's EaveSide document reconciliation must pass before close. Not counted as a fix item (most jobs have no
+# reconciliation run yet), but a job with no fixes is only "clear" once its reconciliation is clean.
+def recon_reasons(rc):
+    if rc is None:
+        return None                       # not pulled (older data): unknown, doesn't block
+    if not rc.get('run'):
+        return ['reconciliation not run']
+    out = []
+    if rc.get('incomplete') or rc.get('docs_pending') or rc.get('docs_failed'):
+        out.append(f"documents still reading or unreadable ({(rc.get('docs_pending') or 0) + (rc.get('docs_failed') or 0)})")
+    if rc.get('unreviewed'):
+        out.append(f"{rc['unreviewed']} matches not reviewed")
+    if abs(rc.get('unmatched_amt') or 0) > 100:
+        out.append(f"{rc.get('unmatched_n') or 0} invoice lines match nothing ({m(rc.get('unmatched_amt'))})")
+    miss = [x for x in rc.get('budget_no_cost') or [] if (x.get('est') or 0) > 100]
+    if miss:
+        out.append('budgeted, no cost posted: ' + ', '.join(f"{x.get('line')} {m(x.get('est'))}" for x in miss[:4]) + (f' +{len(miss) - 4} more' if len(miss) > 4 else ''))
+    ct, cp = rc.get('crew_tab'), rc.get('crew_posted')
+    if ct is not None and cp is not None and abs(ct - cp) > 100:
+        out.append(f"Crew tab pay {m(ct)} vs labor posted {m(cp)}")
+    if rc.get('hand_entries'):
+        out.append(f"{len(rc['hand_entries'])} hand-entered costs (\"Entered here\")")
+    return out
+for r in rows:
+    r['_rr'] = recon_reasons(r.get('recon'))
+    r['_rclean'] = r['_rr'] is None or not r['_rr']
 for r in rows:
     # a draft primary estimate whose price matches the contract (common on jobs carried over from AccuLynx) is housekeeping, not a fix
     _draft = lambda i: i.get('code') == 'PRIMARY_MISMATCH' and not (i.get('amount') or 0)
@@ -106,13 +133,18 @@ for r in rows:
     r['_draft'] = any(_draft(i) for i in r.get('issues') or [])
     r['_due'] = (r.get('balance_due') or 0) > 0.5 or bool(r['_info'])
     # final commission is only paid once final payment is in: clean jobs with money still owed wait on collection
-    r['_state'] = 'ERROR' if r.get('status') == 'ERROR' else ('FIX' if r['_fix'] else ('WAIT' if r['_due'] else 'CLEAR'))
+    r['_state'] = 'ERROR' if r.get('status') == 'ERROR' else ('FIX' if r['_fix'] else ('RECON' if not r['_rclean'] else ('WAIT' if r['_due'] else 'CLEAR')))
     r['_at'] = sum(abs(i.get('amount') or 0) for i in r['_fix'])
     r['_codes'] = sorted({i['code'] for i in r['_fix']}, key=lambda c: ORDER.index(c) if c in ORDER else 99)
 
 fix = sorted([r for r in rows if r['_state'] == 'FIX'], key=lambda r: (-len(r['_fix']), -r['_at']))
 clear = [r for r in rows if r['_state'] == 'CLEAR']
 wait = [r for r in rows if r['_state'] == 'WAIT']
+rwait = [r for r in rows if r['_state'] == 'RECON']
+rc_known = [r for r in rows if r['_rr'] is not None]
+rc_clean = [r for r in rc_known if not r['_rr']]
+rc_norun = [r for r in rc_known if r['_rr'] == ['reconciliation not run']]
+rc_dirty = sorted([r for r in rc_known if r['_rr'] and r not in rc_norun], key=lambda r: -len(r['_rr']))
 err = [r for r in rows if r['_state'] == 'ERROR']
 code_n = collections.Counter(c for r in fix for c in r['_codes'])
 own = collections.defaultdict(list)
@@ -145,6 +177,7 @@ tiles = f"""<div class=tiles>
 <div class='t r'><b>{len(fix)}</b>need fixes before close</div>
 <div class='t g'><b>{len(clear)}</b>clear: paid in full, close &amp; pay final commission</div>
 <div class=t><b>{len(wait)}</b>clean, waiting on final payment</div>
+<div class='t{' g' if rc_known and len(rc_clean) == len(rc_known) else ' r'}'><b>{len(rc_clean)} / {len(rc_known)}</b>reconciliation clean ({len(rc_norun)} not run)</div>
 <div class='t r'><b>{m(gap_d)}</b>GP below estimate with no reason ({len(gap)} jobs)</div>
 </div>"""
 
@@ -160,9 +193,26 @@ for g in [BK, OPS, 'Rep', 'Office']:
 blocks = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{''.join(f'<span class=tag>{E(LABEL.get(c, c))}</span>' for c in r['_codes'])}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td class=n>{m(r['_at'])}</td></tr>" for r in fix)
 first = sorted(fix, key=lambda r: -r['_at'])[:12]
 first_t = ''.join(f"<tr><td style='width:26%'>{jl(r)}</td><td>{E('; '.join(i.get('detail') or '' for i in sorted(r['_fix'], key=lambda i: -abs(i.get('amount') or 0))[:2]))}</td><td class=n>{m(r['_at'])}</td></tr>" for r in first)
-clr = ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td>{'waiting on final payment (' + m(r.get('balance_due') or (r['_info'][0].get('amount') if r['_info'] else None)) + ')' if r['_state'] == 'WAIT' else '<span class=ok>paid in full: close &amp; pay final commission</span>'}</td></tr>" for r in sorted(clear + wait, key=lambda r: (r['_state'] != 'CLEAR', r.get('rep') or '')))
+def stxt(r):
+    if r['_state'] == 'RECON':
+        return 'no fixes, but reconciliation not clean: ' + E('; '.join(r['_rr']))
+    if r['_state'] == 'WAIT':
+        return 'waiting on final payment (' + m(r.get('balance_due') or (r['_info'][0].get('amount') if r['_info'] else None)) + ')'
+    return '<span class=ok>paid in full, reconciliation clean: close &amp; pay final commission</span>'
+clr = ''.join(f"<tr><td>{jl(r)}</td><td class=n>{m(r.get('revenue'))}</td><td class=n>{pct(r.get('est_gp_pct'))} → {pct(r.get('act_gp_pct'))}</td><td>{stxt(r)}</td></tr>" for r in sorted(clear + wait + rwait, key=lambda r: (['CLEAR', 'WAIT', 'RECON'].index(r['_state']), r.get('rep') or '')))
 errs = ''.join(f"<li>{nm(r)} — {E(r.get('summary') or 'could not check')}</li>" for r in err)
 
+recon_t = ''
+if rc_known:
+    recon_t = (f"<h2>Reconciliation clean? Required before close: {len(rc_clean)} clean, {len(rc_dirty)} not clean, {len(rc_norun)} not run</h2>"
+               "<p class=s>Clean means: every invoice is read and reviewed, no invoice line is left unmatched, every budgeted line has its cost posted, "
+               "Crew tab pay equals labor posted, and nothing is hand-entered in EaveSide (all costs come from QuickBooks). This check can't see hand entries unless EaveSide shows them, so also look for \"Entered here\" on each job's Expenses tab. See the reconciliation procedure.</p>")
+    if rc_dirty:
+        recon_t += ("<table><tr><th>Job</th><th>Why it isn't clean</th></tr>"
+                    + ''.join(f"<tr><td style='width:28%'>{jl(r)}</td><td>{E('; '.join(r['_rr']))}</td></tr>" for r in rc_dirty) + '</table>')
+    if rc_norun:
+        recon_t += (f"<p class=s><b>Reconciliation not run yet ({len(rc_norun)}): Tabitha, click Reconcile documents on each:</b> "
+                    + E(', '.join(sorted((r.get('customer_name') or '').strip() + ' #' + str(r.get('job_number') or '') for r in rc_norun))) + '</p>')
 low = sorted([r for r in rows if r.get('act_gp_pct') is not None and r['act_gp_pct'] < 34 and (r.get('revenue') or 0) > 0], key=lambda r: r['act_gp_pct'])
 low_t = ('<h2>Under 34% margin: rep gets the guaranteed 4% unless you decide otherwise (' + str(len(low)) + ' jobs)</h2>'
          '<table><tr><th>Job</th><th class=n>Revenue</th><th class=n>Margin before commission</th><th class=n>4% commission</th></tr>'
@@ -181,13 +231,14 @@ doc = f"""<!DOCTYPE html><html><head><meta charset=utf-8><style>{CSS}</style></h
 {owners}
 <h2 class=pb>Job index — {len(fix)} jobs to fix</h2>
 <table><tr><th>Job</th><th>Open problems</th><th class=n>GP est → actual</th><th class=n>$ at stake</th></tr>{blocks}</table>
+{recon_t}
 {low_t}
-<h2>No fixes needed — {len(clear)} ready to close &amp; pay final commission, {len(wait)} waiting on final payment</h2>
+<h2>No fixes needed — {len(clear)} ready to close &amp; pay final commission, {len(wait)} waiting on final payment, {len(rwait)} waiting on a clean reconciliation</h2>
 <table><tr><th>Job</th><th class=n>Revenue</th><th class=n>GP est → actual</th><th>Status</th></tr>{clr}</table>
 <p class=s><b>Not checked yet — not invoiced ({len(waiting)} jobs):</b> costs may still be coming in; they'll be checked once invoiced. {E(', '.join(sorted(((r.get('customer_name') or '').strip() + ' (' + (r.get('rep') or 'no rep') + ')') for r in waiting)))}</p>
 {f'<p class=s><b>Could not check:</b></p><ul class=s>{errs}</ul>' if err else ''}
 <p class=s><b>Draft primary estimates ({sum(1 for r in rows if r['_draft'])} jobs, mostly carried over from AccuLynx):</b> the price matches the contract, so they aren't counted as fixes; mark the sold estimate as final when the job is closed out.</p>
-<p class=s><b>Receipts:</b> no job has a saved receipt reconciliation in EaveSide yet, so missing receipts and supplier invoices coded to 999 SHOP/other jobs could not be checked. Run the reconciliation on each job before close so this check can see them.</p>
+{'' if rc_known else '<p class=s><b>Receipts:</b> reconciliation status was not pulled for this run, so missing receipts and miscoded supplier invoices could not be checked.</p>'}
 <p class=s>Read-only check of EaveSide (financials, estimates, receipt reconciliation, crew pay, invoices, activity). Warranty jobs are checked for costs only. Balance due is shown for info; the job can't close until it's collected.</p>
 </body></html>"""
 open(D + f'Pre-Close-Check-{TODAY}.html', 'w').write(doc)
@@ -196,10 +247,11 @@ top = ''.join(f"<li><b>{nm(r)}</b> ({E(r.get('rep') or '')}): {E(', '.join(LABEL
 own_line = ' · '.join(f"{g}: {len(own[g])}" for g in [BK, OPS, 'Rep', 'Office'] if own.get(g))
 email = f"""<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d1d1f">
 <p><b>Pre-close check — {TODAY:%a %b %-d}</b></p>
-<p>{len(rows)} invoiced jobs are waiting to close ({len(waiting)} more aren't invoiced yet and weren't checked). <b>{len(fix)} need fixes</b> before they close and before final commission is paid; <b>{len(clear)} are clear</b> (paid in full, ready to close and pay final commission) and <b>{len(wait)}</b> have no fixes but are still waiting on final payment.</p>
+<p>{len(rows)} invoiced jobs are waiting to close ({len(waiting)} more aren't invoiced yet and weren't checked). <b>{len(fix)} need fixes</b> before they close and before final commission is paid; <b>{len(clear)} are clear</b> (paid in full, ready to close and pay final commission) and <b>{len(wait)}</b> have no fixes but are still waiting on final payment{f', and <b>{len(rwait)}</b> have no fixes but their reconciliation isn&#39;t clean' if rwait else ''}.</p>
+{f'<p>Reconciliation clean on <b>{len(rc_clean)} of {len(rc_known)}</b> jobs ({len(rc_norun)} not run yet). A job only closes once its reconciliation is clean.</p>' if rc_known else ''}
 <p>Open items by owner: {own_line or 'none'}.</p>
 {f'<p>Jobs with the most to fix:</p><ul>{top}</ul>' if top else ''}
 <p>Full list by owner and job is in the attached PDF.</p></div>"""
 open(D + 'preclose_email.html', 'w').write(email)
-print(json.dumps({'jobs': len(rows), 'not_invoiced': len(waiting), 'fix': len(fix), 'clear': len(clear), 'wait': len(wait), 'selfgen_jobs': sum(1 for r in rows if r['_sg']), 'error': len(err), 'by_code': code_n,
+print(json.dumps({'jobs': len(rows), 'not_invoiced': len(waiting), 'fix': len(fix), 'clear': len(clear), 'wait': len(wait), 'recon_wait': len(rwait), 'recon_clean': len(rc_clean), 'recon_not_clean': len(rc_dirty), 'recon_not_run': len(rc_norun), 'selfgen_jobs': sum(1 for r in rows if r['_sg']), 'error': len(err), 'by_code': code_n,
                   'by_owner': {g: len(v) for g, v in own.items()}, 'gp_gap': round(gap_d), 'by_rep': rep_n.most_common(8)}))
