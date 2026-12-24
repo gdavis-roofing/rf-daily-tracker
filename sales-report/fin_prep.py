@@ -6,9 +6,19 @@ Reads from <data_dir>/fin/ (see FINANCIALS.md):
   qb.json   QuickBooks figures (cash, cards, ap, out) written by the run
   rtc.json  EaveSide list_jobs pipeline=ready_to_collect (raw answer)
   wip.json  get_job_financials rows for every in_production job
+  payslips.jsonl  QuickBooks payslips, last 6 pay dates (name, pay_date, gross)
+  comm.json  commission owed on jobs likely to collect (Invoicing <=60 days + wrapping up)
+  crew.json  EaveSide crew assignments due in the window (crews are paid as subs by check)
 Writes <data_dir>/fin/data.json and prints a short summary.
 """
-import json, re, sys, os
+import json, re, sys, os, collections
+
+# Office, hourly and owner payroll (steady every week). Everyone else on QB payroll is sales.
+OFFICE = {'Bernardo Alonso', 'Brandy Ayala', 'Chad Burnett', 'Jonathan Cuevas', 'George Davis', 'Richard Davis',
+          'Russell Fenno', 'Jami Hammers', 'Makenzie Harris', 'Sarah Karnes', 'Karen Lazar', 'Kevin Lowe', 'Ruben Luna',
+          'Manuel Montoya Ramos', 'Teresa Neal', 'Marvin Rangel Ramirez', 'Tabitha Schulze', 'Georgina Serrano',
+          'Carrie Spencer', 'Teagan Macon'}
+PAYROLL_TAX = 0.0765
 
 dd, today = sys.argv[1], sys.argv[2]
 F = os.path.join(dd, 'fin')
@@ -42,11 +52,59 @@ for w in wip:
     W.append(dict(job=w['job_number'], customer=w['customer'], stage=w.get('stage', 'Production'),
                   contract=con, collected=col, left_to_bill=round(max(con - col, 0), 2), balance_due=0))
 
+# ---- payroll, commissions, crew (replaces any payroll row in qb.json) ----
+ps = [json.loads(l) for l in open(os.path.join(F, 'payslips.jsonl')) if l.strip()]
+dates = sorted({p['pay_date'] for p in ps})
+by = collections.defaultdict(lambda: collections.defaultdict(float))
+for p in ps:
+    by[p['name']][p['pay_date']] += p['gross']
+office_wk = [sum(v.get(d, 0) for n, v in by.items() if n in OFFICE) for d in dates]
+office_avg = sum(office_wk) / len(office_wk)
+draws = {}
+for n, v in by.items():
+    if n in OFFICE:
+        continue
+    c = collections.Counter(round(v.get(d, 0), 2) for d in dates if v.get(d, 0) > 0)
+    amt, k = c.most_common(1)[0] if c else (0, 0)
+    if k >= 2 and any(v.get(d, 0) > 0 for d in dates[-3:]):
+        draws[n] = amt
+draw_wk = sum(draws.values())
+comm = json.load(open(os.path.join(F, 'comm.json')))
+# Commission looks inflated when costs aren't all in yet (implied rate > 15% of revenue).
+# Those jobs are capped at the plan's standard 10% (40% margin) and flagged for Tabitha.
+capped = []
+for c in comm:
+    rev = c.get('margin_revenue') or c.get('contract_amount') or 0
+    owed = c.get('commission_owed_on_collection') or 0
+    paid = (c.get('commission_booked') or 0) - (c.get('commission_unpaid') or 0)
+    if rev and (c.get('commission_computed') or 0) > 0.15 * rev:
+        new = max(round(0.10 * rev - paid, 2), 0)
+        if new < owed:
+            capped.append(f"{c['customer']} ${owed:,.0f}→${new:,.0f}")
+            c['commission_owed_on_collection'] = new
+comm_t = sum((c.get('commission_owed_on_collection') or 0) for c in comm)
+crew = json.load(open(os.path.join(F, 'crew.json')))
+crew_t = crew['total_crew_pay']
+weeks = qb['out'].get('weeks', 2)
+rows = [r for r in qb['out']['rows'] if 'payroll' not in r['what'].lower() and r.get('amt') is not None]
+nulls = [r for r in qb['out']['rows'] if r.get('amt') is None]
+pay_rows = [
+    dict(what=f'Office & hourly payroll (${office_avg/1000:,.1f}K/wk)', kind='payroll', amt=round(office_avg * weeks, 2)),
+    dict(what=f'Sales rep draws (${draw_wk/1000:,.1f}K/wk)', kind='payroll', amt=round(draw_wk * weeks, 2)),
+    dict(what='Commissions on jobs about to collect', kind='payroll', amt=round(comm_t, 2)),
+]
+pay_rows.append(dict(what='Employer payroll taxes (7.65%)', kind='payroll', amt=round(sum(r['amt'] for r in pay_rows) * PAYROLL_TAX, 2)))
+pay_rows.append(dict(what=f'Crew checks (subs, work {int(crew["window"]["from"][5:7])}/{int(crew["window"]["from"][8:])}–{int(crew["window"]["to"][5:7])}/{int(crew["window"]["to"][8:])})', kind='crew', amt=round(crew_t, 2)))
+qb['out']['rows'] = rows + pay_rows + nulls
+
 checks = list(qb.get('checks', []))
+if capped:
+    big = sorted(capped, key=lambda x: -float(x.split('$')[1].split('→')[0].replace(',', '')))[:3]
+    checks.append(f'Commission capped at 10% on {len(capped)} jobs where costs look incomplete (biggest: ' + '; '.join(big) + '). Enter remaining costs before final commission.')
 if test_jobs:
     checks.append('Remove test job(s) from Invoicing in EaveSide: ' + ', '.join(j['customer_name'] for j in test_jobs) + '.')
 
-data = dict(as_of=qb['as_of'], cash=qb['cash'], cards=qb['cards'], ap=qb['ap'], out=qb['out'],
+data = dict(payroll=dict(office_avg=office_avg, draws=draws, weeks=weeks, comm=comm), as_of=qb['as_of'], cash=qb['cash'], cards=qb['cards'], ap=qb['ap'], out=qb['out'],
             rtc=dict(count=len(J), total=round(sum(j['balance_due'] for j in J), 2), buckets=b,
                      ins_count=sum(1 for j in J if j.get('insurance')),
                      ins_total=sum(j['balance_due'] for j in J if j.get('insurance')), top=top),
@@ -56,5 +114,5 @@ bank = qb['cash']['checking_sweep_total'] + qb['cash'].get('undeposited', 0)
 out = sum(r['amt'] for r in qb['out']['rows'] if r.get('amt'))
 wrap = sum(w['left_to_bill'] for w in W if w['stage'] == 'Wrapping up')
 soon = b['<=30'][1] + b['31-60'][1] + wrap
-print(json.dumps(dict(bank=round(bank), bills_out=round(out), likely_in=round(soon), est_2wk=round(bank - out + soon),
+print(json.dumps(dict(office_wk=round(office_avg), draws_wk=round(draw_wk), commissions=round(comm_t), crew=round(crew_t), bank=round(bank), bills_out=round(out), likely_in=round(soon), est_2wk=round(bank - out + soon),
                       to_collect=round(data['rtc']['total']), to_collect_jobs=len(J), wip_jobs=len(W))))

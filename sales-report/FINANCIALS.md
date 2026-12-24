@@ -35,13 +35,10 @@ Run these as one subagent, or do them yourself:
    - `out.rows`, in this order:
      - [0] `{what:"ABC Supply bills", when:<range>, amt:<ABC due by TODAY+14>}`
      - [1] `{what:"Other bills (top 3 vendors named)", when:<range>, amt:<all minus ABC>}`
-     - [2] `{what:"Payroll (2 Fridays)", when:<the two pay dates>, amt:<2 × last run gross>}`
-       - Get the pay dates from `qbo_payroll_get_pay_schedules`.
-       - Get the last run's gross from `qbo_payroll_get_company_last_payroll_run`: add up gross_pay.
+     - Do NOT add a payroll row here: fin_prep.py builds the payroll, commission, tax and crew rows itself (section 2b).
    - Add `{what:"AMEX statement", amt:null}` and `{what:"Loan payments", amt:null}` rows. They show as unknown.
 6. **checks**: a list of short plain sentences for Tabitha. Only include real problems:
    - The A/R aging total and the balance sheet A/R differ by more than $5K.
-   - Payroll is an estimate.
    - The AMEX payment and loan payments aren't in QuickBooks as bills.
    - Any vendor with a bill more than 30 days overdue over $1K.
 
@@ -57,6 +54,28 @@ Run these as one subagent, or do them yourself:
    - `stage` is "Wrapping up" for post_production, otherwise "Production".
    - `contract_basis` is margin_revenue. It's used when contract_amount is 0.
    - `warranty` is true when the work_type contains "Warranty".
+
+## 2b. Payroll, commissions and crew pay
+
+1. **Payslips (QuickBooks).**
+   - Call `qbo_payroll_get_payslips` with input `{"pay_date_range":{"start_date":<TODAY-42>,"end_date":<TODAY+7>},"limit":20}`.
+   - Page with `page_info.end_cursor` as `after` until `has_next_page` is false.
+   - Write one JSON line per payslip to `fin/payslips.jsonl` as `{name, pay_date, gross}`, where name is first + last name and gross is gross_pay.current_amount.
+   - The `qbo_payroll_get_company_last_payroll_run` tool returns only part of the run, so don't use it.
+   - fin_prep.py then works out:
+     - **office and hourly payroll:** the average for the people in its OFFICE list, which is steady every week;
+     - **each rep's regular draw.**
+   - If a new office or hourly person appears on payroll, add them to OFFICE in your local fin_prep.py and say so in the email.
+2. **Commissions on jobs about to collect (EaveSide).** These are the jobs in Invoicing for 60 days or less with a balance due, plus every Wrapping up job.
+   - For each job, call `get_job_financials`.
+   - Write `fin/comm.json` as an array of `{job_number, customer, stage, margin_revenue, commission_computed, commission_booked, commission_unpaid, commission_owed_on_collection}`.
+   - commission_owed_on_collection = computed − (booked − unpaid), floored at 0.
+   - Final commission is paid after final payment, so this is what goes out as these jobs collect.
+3. **Crew checks (EaveSide).** Crews are paid as subcontractors by check, not through payroll.
+   - Call `list_crew_assignments` for every in_production and pre_production job.
+   - Keep the assignments that are not declined or cancelled and whose end_date (or start_date) falls between TODAY−7 and TODAY+14.
+   - Write `fin/crew.json` as `{window:{from,to}, rows:[...], total_crew_pay}`.
+   - Also add to `checks` the last 5 weeks of QuickBooks crew labor ("Total for Cost of labor" from `profit_loss_quickbooks_account`, TODAY−35 to TODAY−1) as a weekly average. This is a sanity check.
 
 ## 3. Build
 

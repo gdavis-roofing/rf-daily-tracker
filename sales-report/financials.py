@@ -45,7 +45,7 @@ def build(d):
                 f'<div class="v" style="color:{color}">{val}</div><div class="s">{sub}</div></div>')
 
     tiles = (tile(GREEN, m(bank, True), 'Cash in the bank', 'checking + sweep + undeposited')
-             + tile(RED, m(out_total, True), f'Bills due by {esc(out["through"])}', 'ABC, other bills, payroll')
+             + tile(RED, m(out_total, True), f'Bills due by {esc(out["through"])}', 'ABC, bills, payroll, commissions, crews')
              + tile(BLUE, m(soon, True), 'Should collect in ~30 days', 'invoiced recently + jobs wrapping up')
              + tile(AMBER, m(card_total, True), 'Owed on credit cards', f'AMEX {m(cards[0]["bal"], True)}'))
 
@@ -53,9 +53,8 @@ def build(d):
         ('ABC Supply – due by 12/31', ap['abc']['due_now'], RED),
         ('ABC Supply – due in January', ap['abc']['later'], AMBER),
         ('QXO (due 1/25)', ap['qxo']['net'], AMBER),
-        ('Other bills due by ' + out['through'], out['rows'][1]['amt'], RED),
-        ('Payroll (2 Fridays)', out['rows'][2]['amt'], RED),
-    ] + [(x['name'], x['bal'], AMBER) for x in cards]
+    ] + [(r['what'], r['amt'], RED) for r in out['rows'][1:] if r.get('amt') is not None] \
+      + [(x['name'], x['bal'], AMBER) for x in cards]
     owe_rows = ''.join(f'<tr><td><span class="dot" style="background:{col}"></span>{esc(n)}</td><td class="n">{m(v)}</td></tr>' for n, v, col in owe)
 
     order = [('<=30', 'Under 30 days', GREEN), ('31-60', '31–60 days', '#6cbf3c'), ('61-90', '61–90 days', AMBER),
@@ -89,7 +88,7 @@ tr.t td {{ font-weight:800; border-top:2px solid {INK}; border-bottom:none; }}
 .outlook {{ display:flex; align-items:center; justify-content:space-between; gap:6px; background:#eef5ff; border:1px solid #cfe0f5; border-radius:8px; padding:10px 14px; margin-top:12px; font-size:10pt; }}
 .outlook b {{ font-size:14pt; }} .op {{ color:{GREY}; font-size:14pt; }}
 .check {{ background:#fff7e6; border-left:5px solid {AMBER}; border-radius:6px; padding:6px 12px; margin-top:10px; }}
-.check ul {{ margin:3px 0 0 14px; padding:0; }}
+.check ul {{ margin:3px 0 0 14px; padding:0; font-size:8.4pt; }} .check li {{ margin-bottom:2px; }}
 </style></head><body>
 <div class="hdr"><h1>Weekly Financials</h1><span>as of {esc(d['as_of'])} · QuickBooks + EaveSide</span></div>
 <div class="tiles">{tiles}</div>
@@ -109,14 +108,14 @@ tr.t td {{ font-weight:800; border-top:2px solid {INK}; border-bottom:none; }}
  <table>{legend}</table>
  <h2 style="border-left:5px solid {BLUE}">Biggest balances to collect</h2>
  <table><tr><th>Customer</th><th>Rep</th><th class="n">Days</th><th class="n">Owed</th></tr>{top}</table>
+<div class="check"><b>Check with Tabitha</b><ul>{checks}</ul></div>
 </div></div>
 <div class="outlook">
  <div>Cash now<br><b style="color:{GREEN}">{m(bank, True)}</b></div><div class="op">−</div>
- <div>Bills &amp; payroll<br><b style="color:{RED}">{m(out_total, True)}</b></div><div class="op">+</div>
+ <div>Bills, payroll &amp; crews<br><b style="color:{RED}">{m(out_total, True)}</b></div><div class="op">+</div>
  <div>Likely collections<br><b style="color:{BLUE}">{m(soon, True)}</b></div><div class="op">=</div>
  <div>Cash in ~2 weeks<br><b style="color:{GREEN if after >= 0 else RED}">{m(after, True)}</b></div>
 </div>
-<div class="check"><b>Check with Tabitha</b><ul>{checks}</ul></div>
 </body></html>'''
 
 
