@@ -420,7 +420,7 @@
     "amt": 14015.38
    },
    {
-    "what": "Commissions on jobs about to collect",
+    "what": "Sales commissions (rough estimate)",
     "kind": "payroll",
     "amt": 29838.01
    },
@@ -430,7 +430,7 @@
     "amt": 6312.91
    },
    {
-    "what": "Crew checks \u2013 25% of 8 jobs finishing",
+    "what": "Crew pay (rough estimate, 25% of 8 jobs finishing)",
     "kind": "crew",
     "amt": 72311.09
    },

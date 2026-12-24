@@ -94,10 +94,10 @@ nulls = [r for r in qb['out']['rows'] if r.get('amt') is None]
 pay_rows = [
     dict(what=f'Office & hourly payroll (${office_avg/1000:,.1f}K/wk)', kind='payroll', amt=round(office_avg * weeks, 2)),
     dict(what=f'Sales rep draws (${draw_wk/1000:,.1f}K/wk)', kind='payroll', amt=round(draw_wk * weeks, 2)),
-    dict(what='Commissions on jobs about to collect', kind='payroll', amt=round(comm_t, 2)),
+    dict(what='Sales commissions (rough estimate)', kind='payroll', amt=round(comm_t, 2)),
 ]
 pay_rows.append(dict(what='Employer payroll taxes (7.65%)', kind='payroll', amt=round(sum(r['amt'] for r in pay_rows) * PAYROLL_TAX, 2)))
-pay_rows.append(dict(what=f'Crew checks – 25% of {len(fin_jobs)} jobs finishing', kind='crew', amt=round(crew_t, 2)))
+pay_rows.append(dict(what=f'Crew pay (rough estimate, 25% of {len(fin_jobs)} jobs finishing)', kind='crew', amt=round(crew_t, 2)))
 qb['out']['rows'] = rows + pay_rows + nulls
 
 checks = list(qb.get('checks', []))
