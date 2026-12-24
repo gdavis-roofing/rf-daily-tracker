@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Weekly Financials page for the Monday owners' report (George and Rick).
+"""Weekly Financials page for the Monday report. Simple one-page view.
 
-Input: a JSON file (see FINANCIALS_BRIEF.md) built read-only from QuickBooks
-and EaveSide. Output: one HTML page (render to PDF with pdf.js).
-
+Input: data JSON (see financials_sample_*.json), built read-only from
+QuickBooks (cash, cards, bills) and EaveSide (jobs to collect).
 usage: financials.py data.json out.html
 """
 import json, sys, html
+
+GREEN, RED, AMBER, BLUE, INK, GREY = '#1a7f4b', '#c0392b', '#d98a00', '#1f5fa8', '#1d2330', '#6b7280'
 
 
 def m(v, k=False):
@@ -14,8 +15,8 @@ def m(v, k=False):
         return '—'
     s = '-' if v < 0 else ''
     v = abs(v)
-    if k and v >= 1000:
-        return f'{s}${v/1000:,.1f}K'
+    if k:
+        return f'{s}${v/1000:,.0f}K' if v >= 1000 else f'{s}${v:,.0f}'
     return f'{s}${v:,.0f}'
 
 
@@ -24,141 +25,98 @@ def esc(x):
 
 
 def build(d):
-    c = d['cash']; cards = d['cards']; ap = d['ap']; out = d['out']; rtc = d['rtc']
+    c, cards, ap, out, rtc = d['cash'], d['cards'], d['ap'], d['out'], d['rtc']
     wip = d.get('wip', [])
-    jami = d.get('last_report', {})
-
-    cash_total = c['checking_sweep_total']
+    bank = c['checking_sweep_total'] + c.get('undeposited', 0)
     card_total = sum(x['bal'] for x in cards)
+    out_total = sum(r['amt'] for r in out['rows'] if r.get('amt'))
 
-    # money out, next 2 weeks
-    out_rows = out['rows']
-    out_total = sum(r['amt'] for r in out_rows if r.get('amt'))
-
-    # money in
-    wip_left = [w for w in wip if (w.get('left_to_bill') or 0) > 0 or (w.get('balance_due') or 0) > 0]
-    wrap = [w for w in wip_left if w.get('stage') == 'Wrapping up']
-    prod = [w for w in wip_left if w.get('stage') != 'Wrapping up']
-    def owed(w):
-        return (w.get('left_to_bill') or 0) + (w.get('balance_due') or 0)
+    owed = lambda w: (w.get('left_to_bill') or 0) + (w.get('balance_due') or 0)
+    wrap = sorted([w for w in wip if w.get('stage') == 'Wrapping up' and owed(w) > 0], key=lambda w: -owed(w))
+    prod = sorted([w for w in wip if w.get('stage') != 'Wrapping up' and owed(w) > 0], key=lambda w: -owed(w))
     wrap_t = sum(owed(w) for w in wrap)
     prod_t = sum(owed(w) for w in prod)
     b = rtc['buckets']
-    likely = b['<=30'][1] + b['31-60'][1] + wrap_t
+    soon = b['<=30'][1] + b['31-60'][1] + wrap_t
+    after = bank - out_total + soon
 
-    # position
-    cash_in_hand = cash_total + c.get('undeposited', 0)
-    after_out = cash_in_hand - out_total
-    after_in = after_out + likely
+    def tile(color, val, label, sub=''):
+        return (f'<div class="tile" style="border-top:5px solid {color}"><div class="l">{label}</div>'
+                f'<div class="v" style="color:{color}">{val}</div><div class="s">{sub}</div></div>')
 
-    def tr(cells, cls=''):
-        return f'<tr class="{cls}">' + ''.join(cells) + '</tr>'
+    tiles = (tile(GREEN, m(bank, True), 'Cash in the bank', 'checking + sweep + undeposited')
+             + tile(RED, m(out_total, True), f'Bills due by {esc(out["through"])}', 'ABC, other bills, payroll')
+             + tile(BLUE, m(soon, True), 'Should collect in ~30 days', 'invoiced recently + jobs wrapping up')
+             + tile(AMBER, m(card_total, True), 'Owed on credit cards', f'AMEX {m(cards[0]["bal"], True)}'))
 
-    def td(x, num=False, cls=''):
-        return f'<td class="{"n " if num else ""}{cls}">{x}</td>'
+    owe = [
+        ('ABC Supply – due by 12/31', ap['abc']['due_now'], RED),
+        ('ABC Supply – due in January', ap['abc']['later'], AMBER),
+        ('QXO (due 1/25)', ap['qxo']['net'], AMBER),
+        ('Other bills due by ' + out['through'], out['rows'][1]['amt'], RED),
+        ('Payroll (2 Fridays)', out['rows'][2]['amt'], RED),
+    ] + [(x['name'], x['bal'], AMBER) for x in cards]
+    owe_rows = ''.join(f'<tr><td><span class="dot" style="background:{col}"></span>{esc(n)}</td><td class="n">{m(v)}</td></tr>' for n, v, col in owe)
 
-    cmp_rows = []
-    for label, now, then in [
-        ('Bank (checking + sweep)', cash_total, jami.get('bank')),
-        ('AMEX', next((x['bal'] for x in cards if 'AMEX' in x['name']), None), jami.get('amex')),
-        ('ABC – due now', ap['abc']['due_now'], jami.get('abc_due')),
-        ('ABC – total balance', ap['abc']['net'], jami.get('abc_total')),
-        ('QXO – due now', ap['qxo']['due_now'], jami.get('qxo_due')),
-        ('QXO – total balance', ap['qxo']['net'], jami.get('qxo_total')),
-    ]:
-        cmp_rows.append(tr([td(label), td(m(now), True), td(m(then), True)]))
+    order = [('<=30', 'Under 30 days', GREEN), ('31-60', '31–60 days', '#6cbf3c'), ('61-90', '61–90 days', AMBER),
+             ('>90', 'Over 90 days', RED), ('unknown', 'Age unknown', '#9aa3af')]
+    tot = rtc['total'] or 1
+    bar = ''.join(f'<div style="width:{b[k][1]/tot*100:.1f}%;background:{col}"></div>' for k, _, col in order)
+    legend = ''.join(f'<tr><td><span class="dot" style="background:{col}"></span>{lab}</td><td class="n">{b[k][0]} jobs</td><td class="n">{m(b[k][1])}</td></tr>' for k, lab, col in order)
 
-    top = rtc['top']
-    top_rows = ''.join(tr([td(esc(t['job'])), td(esc(t['customer'][:20])), td(esc(t['rep'])),
-                            td('Ins' if t['ins'] else 'Retail'), td(t['days'] if t['days'] is not None else '—', True),
-                            td(m(t['bal']), True)]) for t in top[:7])
-
-    wip_rows = ''.join(tr([td(esc(w['job'])), td(esc(w['customer'][:20])), td('Wrap-up' if w.get('stage')=='Wrapping up' else 'Prod'),
-                            td(m(w.get('contract')), True), td(m(w.get('collected')), True),
-                            td(m(owed(w)), True)]) for w in sorted(wip_left, key=lambda w: -owed(w)))
-
-    out_html = ''.join(tr([td(esc(r['what'])), td(esc(r['when'])), td(m(r['amt']) if r.get('amt') is not None else 'unknown', True)]) for r in out_rows)
-
-    notes = ''.join(f'<li>{n}</li>' for n in d.get('notes', []))
-
-    bk = rtc['buckets']
-    bucket_html = ''.join(tr([td(k), td(bk[k][0], True), td(m(bk[k][1]), True)]) for k in ['<=30', '31-60', '61-90', '>90', 'unknown'])
+    top = ''.join(f'<tr><td>{esc(t["customer"][:22])}</td><td>{esc(t["rep"])}</td><td class="n">{t["days"] if t["days"] is not None else "—"}</td><td class="n">{m(t["bal"])}</td></tr>' for t in rtc['top'][:6])
+    wraps = ''.join(f'<tr><td>{esc(w["customer"][:22])}</td><td class="n">{m(owed(w))}</td></tr>' for w in wrap)
+    prods = ''.join(f'<tr><td>{esc(w["customer"][:22])}</td><td class="n">{m(owed(w))}</td></tr>' for w in prod[:4])
+    checks = ''.join(f'<li>{n}</li>' for n in d.get('checks', []))
 
     return f'''<!DOCTYPE html><html><head><meta charset="utf-8"><title>Weekly Financials</title>
 <style>
-@page {{ size: letter; margin: 0.3in; }}
-body {{ font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; font-size: 7.6pt; color:#1d2330; margin:0; }}
-h1 {{ font-size: 15pt; margin:0 0 2px; }}
-.sub {{ color:#5b6475; margin-bottom:8px; }}
-.tiles {{ display:grid; grid-template-columns: repeat(5,1fr); gap:6px; margin-bottom:8px; }}
-.tile {{ border:1px solid #d9dee7; border-radius:6px; padding:6px 8px; }}
-.tile .v {{ font-size:13pt; font-weight:700; }}
-.tile .l {{ color:#5b6475; font-size:7.6pt; }}
-.grid {{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; }}
-h2 {{ font-size:9pt; margin:5px 0 2px; border-bottom:2px solid #1d2330; padding-bottom:2px; }}
+body {{ font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; font-size:9.2pt; color:{INK}; margin:0; }}
+.hdr {{ background:{INK}; color:#fff; padding:10px 14px; border-radius:8px; display:flex; justify-content:space-between; align-items:baseline; }}
+.hdr h1 {{ margin:0; font-size:17pt; }} .hdr span {{ color:#c9d1dc; }}
+.tiles {{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:10px 0; }}
+.tile {{ background:#f7f8fa; border-radius:8px; padding:8px 10px; }}
+.tile .l {{ font-weight:600; }} .tile .v {{ font-size:20pt; font-weight:800; margin:2px 0; }} .tile .s {{ color:{GREY}; font-size:7.8pt; }}
+.grid {{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }}
+h2 {{ font-size:11pt; margin:10px 0 4px; padding-left:8px; }}
 table {{ width:100%; border-collapse:collapse; }}
-td, th {{ padding:1.5px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:1.6in; border-bottom:1px solid #eceff4; vertical-align:top; }}
-th {{ text-align:left; color:#5b6475; font-weight:600; font-size:7.6pt; }}
+td, th {{ padding:3px 4px; border-bottom:1px solid #eceff4; }}
+th {{ text-align:left; color:{GREY}; font-size:8pt; font-weight:600; }}
 .n {{ text-align:right; white-space:nowrap; }}
-tr.t td {{ font-weight:700; border-top:1px solid #1d2330; }}
-.neg {{ color:#b42318; }}
-ul {{ margin:2px 0 0 14px; padding:0; }} li {{ margin-bottom:1px; }} ul li, .muted {{ white-space:normal; }}
-.muted {{ color:#5b6475; }}
+tr.t td {{ font-weight:800; border-top:2px solid {INK}; border-bottom:none; }}
+.dot {{ display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }}
+.bar {{ display:flex; height:16px; border-radius:8px; overflow:hidden; margin:4px 0 6px; }}
+.outlook {{ display:flex; align-items:center; justify-content:space-between; gap:6px; background:#eef5ff; border:1px solid #cfe0f5; border-radius:8px; padding:10px 14px; margin-top:12px; font-size:10pt; }}
+.outlook b {{ font-size:14pt; }} .op {{ color:{GREY}; font-size:14pt; }}
+.check {{ background:#fff7e6; border-left:5px solid {AMBER}; border-radius:6px; padding:6px 12px; margin-top:10px; }}
+.check ul {{ margin:3px 0 0 14px; padding:0; }}
 </style></head><body>
-<h1>Weekly Financials</h1>
-<div class="sub">Roofing Force · as of {esc(d['as_of'])} · QuickBooks (cash, cards, bills) + EaveSide (jobs to collect). Read-only pull.</div>
-<div class="tiles">
- <div class="tile"><div class="v">{m(cash_total, True)}</div><div class="l">Bank: checking + sweep (one balance)</div></div>
- <div class="tile"><div class="v">{m(card_total, True)}</div><div class="l">Credit cards owed (AMEX {m(cards[0]['bal'], True)})</div></div>
- <div class="tile"><div class="v">{m(out_total, True)}</div><div class="l">Known bills &amp; payroll due by {esc(out['through'])}</div></div>
- <div class="tile"><div class="v">{m(likely, True)}</div><div class="l">Likely to collect in ~30 days</div></div>
- <div class="tile"><div class="v{' neg' if after_out < 0 else ''}">{m(after_out, True)}</div><div class="l">Cash left after bills due by {esc(out['through'])} (before collections)</div></div>
-</div>
+<div class="hdr"><h1>Weekly Financials</h1><span>as of {esc(d['as_of'])} · QuickBooks + EaveSide</span></div>
+<div class="tiles">{tiles}</div>
 <div class="grid">
 <div>
- <h2>Cash &amp; cards (QuickBooks)</h2>
- <table>
-  {tr([td('Arvest Sweep Checking (3923)'), td(m(c['sweep']), True)])}
-  {tr([td('Checking (6669)'), td(m(c['checking']), True)])}
-  {tr([td('Bank total (counted once)'), td(m(cash_total), True)], 't')}
-  {tr([td('Undeposited funds (received, not yet deposited)'), td(m(c.get('undeposited')), True)])}
-  {''.join(tr([td(esc(x['name'])), td(m(x['bal']), True)]) for x in cards)}
-  {tr([td('Cards total owed'), td(m(card_total), True)], 't')}
- </table>
- <h2>Vendors we owe</h2>
- <table><tr><th>Vendor</th><th class="n">Due by 12/31</th><th class="n">Due later</th><th class="n">Credits</th><th class="n">Net balance</th></tr>
-  {tr([td('ABC Supply'), td(m(ap['abc']['due_now']), True), td(m(ap['abc']['later']), True), td(m(ap['abc']['credits']), True), td(m(ap['abc']['net']), True)])}
-  {tr([td('QXO'), td(m(ap['qxo']['due_now']), True), td(m(ap['qxo']['later']), True), td(m(ap['qxo']['credits']), True), td(m(ap['qxo']['net']), True)])}
-  {''.join(tr([td(esc(v['name'])), td(m(v.get('due_now')), True), td(m(v.get('later')), True), td(m(v.get('credits')), True), td(m(v['net']), True)]) for v in ap.get('others', []))}
-  {tr([td('All vendors (A/P)'), td(''), td(''), td(''), td(m(ap['total']), True)], 't')}
- </table>
- <div class="muted">{esc(ap['abc'].get('note', ''))}</div>
- <h2>Money going out through {esc(out['through'])}</h2>
- <table><tr><th>What</th><th>When</th><th class="n">Amount</th></tr>{out_html}
-  {tr([td('Total known'), td(''), td(m(out_total), True)], 't')}</table>
- <h2>Compared with Jami's last report</h2>
- <table><tr><th></th><th class="n">Now (QB)</th><th class="n">Jami's figure</th></tr>{''.join(cmp_rows)}</table>
+ <h2 style="border-left:5px solid {RED}">What we owe</h2>
+ <table>{owe_rows}</table>
+ <h2 style="border-left:5px solid {AMBER}">Jobs finishing – still to bill</h2>
+ <table><tr><th>Wrapping up</th><th class="n">Still owed</th></tr>{wraps}
+ <tr class="t"><td>Wrapping up total</td><td class="n">{m(wrap_t)}</td></tr></table>
+ <table style="margin-top:6px"><tr><th>Biggest in production</th><th class="n">Still owed</th></tr>{prods}
+ <tr class="t"><td>In production total ({len(prod)} jobs)</td><td class="n">{m(prod_t)}</td></tr></table>
 </div>
 <div>
- <h2>Money coming in: Ready to collect (EaveSide)</h2>
- <table><tr><th>Time in Invoicing</th><th class="n">Jobs</th><th class="n">Balance due</th></tr>{bucket_html}
-  {tr([td('Total open balance'), td(rtc['count'], True), td(m(rtc['total']), True)], 't')}</table>
- <div class="muted">Insurance jobs: {m(rtc['ins_total'])} of it ({rtc['ins_count']} jobs), often waiting on the carrier. "unknown" = jobs moved before EaveSide tracked time in stage.</div>
- <h2>Largest balances to collect</h2>
- <table><tr><th>Job</th><th>Customer</th><th>Rep</th><th>Type</th><th class="n">Days</th><th class="n">Balance</th></tr>{top_rows}</table>
- <h2>Jobs finishing: still to bill or collect</h2>
- <table><tr><th>Job</th><th>Customer</th><th>Stage</th><th class="n">Contract</th><th class="n">Collected</th><th class="n">Still owed</th></tr>{wip_rows}
-  {tr([td('Wrapping up'), td(''), td(''), td(''), td(''), td(m(wrap_t), True)], 't')}
-  {tr([td('In production'), td(''), td(''), td(''), td(''), td(m(prod_t), True)], 't')}</table>
- <h2>My read</h2>
- <table>
-  {tr([td('Bank + undeposited'), td(m(cash_in_hand), True)])}
-  {tr([td(f'Less known bills &amp; payroll due by {esc(out["through"])}'), td(m(-out_total), True)])}
-  {tr([td('Plus likely collections (Invoicing ≤60 days + wrapping-up jobs)'), td(m(likely), True)])}
-  {tr([td('Estimated cash after two weeks'), td(m(after_in), True)], 't')}
- </table>
- </div></div>
-<h2>Notes &amp; checks for Tabitha</h2><ul style="columns:2;column-gap:16px">{notes}</ul>
+ <h2 style="border-left:5px solid {BLUE}">Waiting to collect: {m(rtc['total'])} on {rtc['count']} jobs</h2>
+ <div class="bar">{bar}</div>
+ <table>{legend}</table>
+ <h2 style="border-left:5px solid {BLUE}">Biggest balances to collect</h2>
+ <table><tr><th>Customer</th><th>Rep</th><th class="n">Days</th><th class="n">Owed</th></tr>{top}</table>
+</div></div>
+<div class="outlook">
+ <div>Cash now<br><b style="color:{GREEN}">{m(bank, True)}</b></div><div class="op">−</div>
+ <div>Bills &amp; payroll<br><b style="color:{RED}">{m(out_total, True)}</b></div><div class="op">+</div>
+ <div>Likely collections<br><b style="color:{BLUE}">{m(soon, True)}</b></div><div class="op">=</div>
+ <div>Cash in ~2 weeks<br><b style="color:{GREEN if after >= 0 else RED}">{m(after, True)}</b></div>
+</div>
+<div class="check"><b>Check with Tabitha</b><ul>{checks}</ul></div>
 </body></html>'''
 
 

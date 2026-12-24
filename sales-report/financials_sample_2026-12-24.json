@@ -336,21 +336,10 @@
    "balance_due": 0
   }
  ],
- "last_report": {
-  "bank": 312000,
-  "amex": 139000,
-  "abc_due": 484322.77,
-  "abc_total": 612706.77,
-  "qxo_due": 7561.6,
-  "qxo_total": 21529.59
- },
- "notes": [
-  "Bank is the QuickBooks book balance; checking sweeps into 3923, so the two are shown once as one total. Jami last reported $312K; QB shows $688K. Tabitha: confirm against the Arvest balance (uncleared checks? sweep posted twice?).",
-  "QuickBooks A/R report totals $631.7K but the balance sheet A/R is $216.3K. One of them is off. Tabitha to check.",
-  "QXO balance is $3.7K in QB vs $21.5K on Jami\u2019s report: confirm QXO bills are all entered.",
-  "Payroll: QB\u2019s last run (paid 12/25) was $30.2K gross for 9 people (mostly commission); 45 are on the schedule. Crew pay may run elsewhere. Tabitha to give the real weekly number.",
-  "Money already collected without an invoice: Fedder $68K, Howard $64K, Black $19K, Willis $16.9K. \"Still owed\" uses contract minus collected.",
-  "Plesanton Water Treatment has no contract amount in EaveSide; used the $88.1K estimate. Santa Fe Towers: $253.3K left after the $250K draw.",
-  "Ready-to-collect excludes test jobs; 1 job (Chad Burnett TEST, $1.1M value) sits in Invoicing and should be removed."
+ "checks": [
+  "QuickBooks A/R report says $631.7K owed to us, but the balance sheet says $216.3K. One of them is off.",
+  "Payroll is estimated from the last QuickBooks run ($30.2K gross, 9 people). Confirm the real weekly payroll incl. crews.",
+  "AMEX payment and truck/building/SBA loan payments aren't in QuickBooks as bills, so they aren't in \"Bills due\".",
+  "Remove the \"Chad Burnett TEST\" job from Invoicing in EaveSide."
  ]
 }
