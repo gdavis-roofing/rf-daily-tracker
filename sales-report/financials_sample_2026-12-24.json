@@ -720,18 +720,30 @@
    "n": 94,
    "amt": 115440.42
   },
-  "top": [
+  "week_jobs": [
    {
-    "customer": "Mark & Brenda Kilgore",
-    "amt": 36972.17
+    "customer": "Erin and Steve Rothkopf",
+    "job": "JOB-10152",
+    "rep": "Tabitha Schulze",
+    "type": "RF Warranty",
+    "closed": "2026-12-21",
+    "amt": 2172.12
    },
    {
-    "customer": "Robert Jones",
-    "amt": 21541.11
+    "customer": "Lois Madsen",
+    "job": "JOB-10128",
+    "rep": "Jade Lowe",
+    "type": "RF Warranty",
+    "closed": "2026-12-21",
+    "amt": 352.83
    },
    {
-    "customer": "Marcella Williams",
-    "amt": 14371.48
+    "customer": "Negar Jacobs",
+    "job": "JOB-10381",
+    "rep": "Marvin Rangel Ramirez",
+    "type": "RF Warranty",
+    "closed": "2026-12-21",
+    "amt": 300.0
    }
   ]
  }

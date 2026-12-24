@@ -63,7 +63,7 @@ def build(d):
     bar = ''.join(f'<div style="width:{b[k][1]/tot*100:.1f}%;background:{col}"></div>' for k, _, col in order)
     legend = ''.join(f'<tr><td><span class="dot" style="background:{col}"></span>{lab}</td><td class="n">{b[k][0]} jobs</td><td class="n">{m(b[k][1])}</td></tr>' for k, lab, col in order)
 
-    top = ''.join(f'<tr><td>{esc(t["customer"][:22])}</td><td>{esc(t["rep"])}</td><td class="n">{t["days"] if t["days"] is not None else "—"}</td><td class="n">{m(t["bal"])}</td></tr>' for t in rtc['top'][:6])
+    top = ''.join(f'<tr><td>{esc(t["customer"][:22])}</td><td>{esc(t["rep"])}</td><td class="n">{t["days"] if t["days"] is not None else "—"}</td><td class="n">{m(t["bal"])}</td></tr>' for t in rtc['top'][:4])
     wraps = ''.join(f'<tr><td>{esc(w["customer"][:22])}</td><td class="n">{m(owed(w))}</td></tr>' for w in wrap)
     prods = ''.join(f'<tr><td>{esc(w["customer"][:22])}</td><td class="n">{m(owed(w))}</td></tr>' for w in prod[:4])
     W_ = d.get('warranty')
@@ -71,7 +71,11 @@ def build(d):
     if W_:
         war = (f'<h2 style="border-left:5px solid {RED}">Spent on warranty</h2><table><tr><th></th><th class="n">Jobs closed</th><th class="n">Cost</th></tr>'
                + ''.join(f'<tr><td>{lbl}</td><td class="n">{W_[k]["n"]}</td><td class="n" style="color:{RED};font-weight:700">{m(W_[k]["amt"])}</td></tr>' for k, lbl in [('week', 'This week'), ('mtd', 'Month to date'), ('ytd', 'Year to date')])
-               + '</table>' + ('<div class="s" style="color:#6b7280;font-size:7.8pt">Biggest this year: ' + ', '.join(f'{esc(t["customer"])} {m(t["amt"])}' for t in W_['top']) + '</div>' if W_.get('top') else ''))
+               + '</table>'
+               + ('<table style="margin-top:4px"><tr><th>Closed this week – review</th><th>Rep</th><th class="n">Cost</th></tr>'
+                  + ''.join(f'<tr><td>{esc(j["customer"])} <span style="color:#6b7280;font-size:7.8pt">{esc(j["job"] or "")} · {int(j["closed"][5:7])}/{int(j["closed"][8:])}</span></td><td>{esc(j["rep"] or "")}</td><td class="n">{m(j["amt"])}</td></tr>' for j in W_.get('week_jobs', [])[:6])
+                  + (f'<tr><td colspan="3" style="color:#6b7280">+ {len(W_["week_jobs"])-6} more (full list in the email)</td></tr>' if len(W_['week_jobs']) > 6 else '')
+                  + '</table>' if W_.get('week_jobs') else '<div style="color:#6b7280;font-size:8pt">No warranty jobs closed this week.</div>'))
     checks = ''.join(f'<li>{n}</li>' for n in d.get('checks', []))
 
     return f'''<!DOCTYPE html><html><head><meta charset="utf-8"><title>Weekly Financials</title>
@@ -85,7 +89,7 @@ body {{ font-family: -apple-system, Segoe UI, Helvetica, Arial, sans-serif; font
 .grid {{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }}
 h2 {{ font-size:11pt; margin:10px 0 4px; padding-left:8px; }}
 table {{ width:100%; border-collapse:collapse; }}
-td, th {{ padding:3px 4px; border-bottom:1px solid #eceff4; }}
+td, th {{ padding:2.5px 4px; border-bottom:1px solid #eceff4; }}
 th {{ text-align:left; color:{GREY}; font-size:8pt; font-weight:600; }}
 .n {{ text-align:right; white-space:nowrap; }}
 tr.t td {{ font-weight:800; border-top:2px solid {INK}; border-bottom:none; }}
@@ -94,7 +98,7 @@ tr.t td {{ font-weight:800; border-top:2px solid {INK}; border-bottom:none; }}
 .outlook {{ display:flex; align-items:center; justify-content:space-between; gap:6px; background:#eef5ff; border:1px solid #cfe0f5; border-radius:8px; padding:10px 14px; margin-top:12px; font-size:10pt; }}
 .outlook b {{ font-size:14pt; }} .op {{ color:{GREY}; font-size:14pt; }}
 .check {{ background:#fff7e6; border-left:5px solid {AMBER}; border-radius:6px; padding:6px 12px; margin-top:10px; }}
-.check ul {{ margin:3px 0 0 14px; padding:0; font-size:8.4pt; }} .check li {{ margin-bottom:2px; }}
+.check ul {{ margin:2px 0 0 14px; padding:0; font-size:7.9pt; }} .check li {{ margin-bottom:1px; }}
 </style></head><body>
 <div class="hdr"><h1>Weekly Financials</h1><span>as of {esc(d['as_of'])} · QuickBooks + EaveSide</span></div>
 <div class="tiles">{tiles}</div>

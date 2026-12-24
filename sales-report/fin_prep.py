@@ -112,8 +112,9 @@ if os.path.exists(wp):
         return dict(n=len(r), amt=round(sum((j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or j.get('margin_costs') or 0)) for j in r), 2))
     WAR = dict(week=_w(T - _dt.timedelta(days=6)), mtd=_w(T.replace(day=1)), ytd=_w(T.replace(month=1, day=1)))
     yt = WAR['ytd']
-    WAR['top'] = [dict(customer=j['customer_name'], amt=j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or 0))
-                  for j in sorted([j for j in wj if j['closed_on'][:4] == today[:4]], key=lambda j: -(j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or 0)))[:3]]
+    _c = lambda j: j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or 0)
+    WAR['week_jobs'] = [dict(customer=j['customer_name'], job=j.get('job_number'), rep=j.get('rep'), type=j.get('work_type'), closed=j['closed_on'][:10], amt=_c(j))
+                        for j in sorted([j for j in wj if T - _dt.timedelta(days=6) <= _dt.date.fromisoformat(j['closed_on'][:10]) <= T], key=lambda j: -_c(j))]
 
 checks = list(qb.get('checks', []))
 checks.append(f'Crew pay is an estimate: 25% of the contract on jobs finishing. Jobs still in production add ~${prod_crew/1000:,.0f}K later.')

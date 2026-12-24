@@ -74,7 +74,7 @@ Run these as one subagent, or do them yourself:
 3. **Crew checks.** Crews are paid as subcontractors by check when a job finishes, not through payroll. fin_prep.py estimates crew pay as 25% of the contract on every Wrapping-up job (George's rule of thumb). No extra pull is needed.
 
 ## 2c. Warranty spend (EaveSide)
-Call `list_jobs` warranty=true pipeline="closed" closed_from=<Jan 1 of this year> closed_to=TODAY limit=200 (page with next_offset). For every job call `get_job_financials` and keep total_costs. Write `fin/warranty.json` as `{"through": TODAY, "jobs": [{job_id, job_number, customer_name, work_type, closed_on, rep, cost: total_costs}]}`. fin_prep.py totals warranty cost by the day each job moved to Closed: this week, month to date, year to date.
+Call `list_jobs` warranty=true pipeline="closed" closed_from=<Jan 1 of this year> closed_to=TODAY limit=200 (page with next_offset). For every job call `get_job_financials` and keep total_costs. Write `fin/warranty.json` as `{"through": TODAY, "jobs": [{job_id, job_number, customer_name, work_type, closed_on, rep, cost: total_costs}]}`. fin_prep.py totals warranty cost by the day each job moved to Closed: this week, month to date, year to date, and lists each warranty job closed this week (customer, job #, rep, cost) for review. If more than 6, the page shows the 6 biggest and the email lists them all.
 
 ## 3. Build
 
