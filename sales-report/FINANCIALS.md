@@ -71,11 +71,7 @@ Run these as one subagent, or do them yourself:
    - Write `fin/comm.json` as an array of `{job_number, customer, stage, margin_revenue, commission_computed, commission_booked, commission_unpaid, commission_owed_on_collection}`.
    - commission_owed_on_collection = computed − (booked − unpaid), floored at 0.
    - Final commission is paid after final payment, so this is what goes out as these jobs collect.
-3. **Crew checks (EaveSide).** Crews are paid as subcontractors by check, not through payroll.
-   - Call `list_crew_assignments` for every in_production and pre_production job.
-   - Keep the assignments that are not declined or cancelled and whose end_date (or start_date) falls between TODAY−7 and TODAY+14.
-   - Write `fin/crew.json` as `{window:{from,to}, rows:[...], total_crew_pay}`.
-   - Also add to `checks` the last 5 weeks of QuickBooks crew labor ("Total for Cost of labor" from `profit_loss_quickbooks_account`, TODAY−35 to TODAY−1) as a weekly average. This is a sanity check.
+3. **Crew checks.** Crews are paid as subcontractors by check when a job finishes, not through payroll. fin_prep.py estimates crew pay as 25% of the contract on every Wrapping-up job (George's rule of thumb). No extra pull is needed.
 
 ## 3. Build
 

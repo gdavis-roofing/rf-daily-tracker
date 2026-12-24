@@ -430,9 +430,9 @@
     "amt": 6312.91
    },
    {
-    "what": "Crew checks (subs, work 12/17\u20131/7)",
+    "what": "Crew checks \u2013 25% of 8 jobs finishing",
     "kind": "crew",
-    "amt": 109170.6
+    "amt": 72311.09
    },
    {
     "what": "AMEX statement (bal. $152.3K)",
@@ -703,7 +703,7 @@
  "checks": [
   "QuickBooks A/R report says $631.7K owed to us, but the balance sheet says $216.3K. One of them is off.",
   "AMEX payment and truck/building/SBA loan payments aren't in QuickBooks as bills, so they aren't in \"Bills due\".",
-  "Crew pay: QuickBooks shows ~$50.5K/wk of crew labor (last 5 wks). ABC Seamless $34.9K on Fahlstrom is still pending in EaveSide.",
+  "Crew pay is an estimate: 25% of the contract on jobs finishing. Jobs still in production add ~$209K later.",
   "Commission capped at 10% on 12 jobs where costs look incomplete (biggest: Charity Fahlstrom $19,459\u2192$5,047; Michael Fedder $14,740\u2192$8,529; Julie Tait $7,375\u2192$2,552). Enter remaining costs before final commission.",
   "Remove test job(s) from Invoicing in EaveSide: Chad Burnett TEST."
  ]

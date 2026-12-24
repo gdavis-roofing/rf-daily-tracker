@@ -8,7 +8,6 @@ Reads from <data_dir>/fin/ (see FINANCIALS.md):
   wip.json  get_job_financials rows for every in_production job
   payslips.jsonl  QuickBooks payslips, last 6 pay dates (name, pay_date, gross)
   comm.json  commission owed on jobs likely to collect (Invoicing <=60 days + wrapping up)
-  crew.json  EaveSide crew assignments due in the window (crews are paid as subs by check)
 Writes <data_dir>/fin/data.json and prints a short summary.
 """
 import json, re, sys, os, collections
@@ -83,8 +82,12 @@ for c in comm:
             capped.append(f"{c['customer']} ${owed:,.0f}→${new:,.0f}")
             c['commission_owed_on_collection'] = new
 comm_t = sum((c.get('commission_owed_on_collection') or 0) for c in comm)
-crew = json.load(open(os.path.join(F, 'crew.json')))
-crew_t = crew['total_crew_pay']
+# Crew pay (subs, paid by check when a job finishes): George's estimate = 25% of the
+# contract on every job that is finishing (Wrapping up). Production jobs come later.
+CREW_PCT = 0.25
+fin_jobs = [w for w in W if w['stage'] == 'Wrapping up']
+crew_t = CREW_PCT * sum(w['contract'] for w in fin_jobs)
+prod_crew = CREW_PCT * sum(w['contract'] for w in W if w['stage'] != 'Wrapping up')
 weeks = qb['out'].get('weeks', 2)
 rows = [r for r in qb['out']['rows'] if 'payroll' not in r['what'].lower() and r.get('amt') is not None]
 nulls = [r for r in qb['out']['rows'] if r.get('amt') is None]
@@ -94,10 +97,11 @@ pay_rows = [
     dict(what='Commissions on jobs about to collect', kind='payroll', amt=round(comm_t, 2)),
 ]
 pay_rows.append(dict(what='Employer payroll taxes (7.65%)', kind='payroll', amt=round(sum(r['amt'] for r in pay_rows) * PAYROLL_TAX, 2)))
-pay_rows.append(dict(what=f'Crew checks (subs, work {int(crew["window"]["from"][5:7])}/{int(crew["window"]["from"][8:])}–{int(crew["window"]["to"][5:7])}/{int(crew["window"]["to"][8:])})', kind='crew', amt=round(crew_t, 2)))
+pay_rows.append(dict(what=f'Crew checks – 25% of {len(fin_jobs)} jobs finishing', kind='crew', amt=round(crew_t, 2)))
 qb['out']['rows'] = rows + pay_rows + nulls
 
 checks = list(qb.get('checks', []))
+checks.append(f'Crew pay is an estimate: 25% of the contract on jobs finishing. Jobs still in production add ~${prod_crew/1000:,.0f}K later.')
 if capped:
     big = sorted(capped, key=lambda x: -float(x.split('$')[1].split('→')[0].replace(',', '')))[:3]
     checks.append(f'Commission capped at 10% on {len(capped)} jobs where costs look incomplete (biggest: ' + '; '.join(big) + '). Enter remaining costs before final commission.')
