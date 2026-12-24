@@ -100,6 +100,21 @@ pay_rows.append(dict(what='Employer payroll taxes (7.65%)', kind='payroll', amt=
 pay_rows.append(dict(what=f'Crew pay (rough estimate, 25% of {len(fin_jobs)} jobs finishing)', kind='crew', amt=round(crew_t, 2)))
 qb['out']['rows'] = rows + pay_rows + nulls
 
+# ---- warranty spend: costs on warranty jobs, by the day they were moved to Closed ----
+import datetime as _dt
+WAR = None
+wp = os.path.join(F, 'warranty.json')
+if os.path.exists(wp):
+    wj = [j for j in json.load(open(wp))['jobs'] if not j.get('error') and j.get('closed_on')]
+    T = _dt.date.fromisoformat(today)
+    def _w(a):
+        r = [j for j in wj if a <= _dt.date.fromisoformat(j['closed_on'][:10]) <= T]
+        return dict(n=len(r), amt=round(sum((j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or j.get('margin_costs') or 0)) for j in r), 2))
+    WAR = dict(week=_w(T - _dt.timedelta(days=6)), mtd=_w(T.replace(day=1)), ytd=_w(T.replace(month=1, day=1)))
+    yt = WAR['ytd']
+    WAR['top'] = [dict(customer=j['customer_name'], amt=j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or 0))
+                  for j in sorted([j for j in wj if j['closed_on'][:4] == today[:4]], key=lambda j: -(j.get('cost') if j.get('cost') is not None else (j.get('total_costs') or 0)))[:3]]
+
 checks = list(qb.get('checks', []))
 checks.append(f'Crew pay is an estimate: 25% of the contract on jobs finishing. Jobs still in production add ~${prod_crew/1000:,.0f}K later.')
 if capped:
@@ -112,7 +127,7 @@ data = dict(payroll=dict(office_avg=office_avg, draws=draws, weeks=weeks, comm=c
             rtc=dict(count=len(J), total=round(sum(j['balance_due'] for j in J), 2), buckets=b,
                      ins_count=sum(1 for j in J if j.get('insurance')),
                      ins_total=sum(j['balance_due'] for j in J if j.get('insurance')), top=top),
-            wip=W, checks=checks)
+            wip=W, checks=checks, warranty=WAR)
 json.dump(data, open(os.path.join(F, 'data.json'), 'w'), indent=1)
 bank = qb['cash']['checking_sweep_total'] + qb['cash'].get('undeposited', 0)
 out = sum(r['amt'] for r in qb['out']['rows'] if r.get('amt'))

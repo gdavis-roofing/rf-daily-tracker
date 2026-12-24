@@ -66,6 +66,12 @@ def build(d):
     top = ''.join(f'<tr><td>{esc(t["customer"][:22])}</td><td>{esc(t["rep"])}</td><td class="n">{t["days"] if t["days"] is not None else "—"}</td><td class="n">{m(t["bal"])}</td></tr>' for t in rtc['top'][:6])
     wraps = ''.join(f'<tr><td>{esc(w["customer"][:22])}</td><td class="n">{m(owed(w))}</td></tr>' for w in wrap)
     prods = ''.join(f'<tr><td>{esc(w["customer"][:22])}</td><td class="n">{m(owed(w))}</td></tr>' for w in prod[:4])
+    W_ = d.get('warranty')
+    war = ''
+    if W_:
+        war = (f'<h2 style="border-left:5px solid {RED}">Spent on warranty</h2><table><tr><th></th><th class="n">Jobs closed</th><th class="n">Cost</th></tr>'
+               + ''.join(f'<tr><td>{lbl}</td><td class="n">{W_[k]["n"]}</td><td class="n" style="color:{RED};font-weight:700">{m(W_[k]["amt"])}</td></tr>' for k, lbl in [('week', 'This week'), ('mtd', 'Month to date'), ('ytd', 'Year to date')])
+               + '</table>' + ('<div class="s" style="color:#6b7280;font-size:7.8pt">Biggest this year: ' + ', '.join(f'{esc(t["customer"])} {m(t["amt"])}' for t in W_['top']) + '</div>' if W_.get('top') else ''))
     checks = ''.join(f'<li>{n}</li>' for n in d.get('checks', []))
 
     return f'''<!DOCTYPE html><html><head><meta charset="utf-8"><title>Weekly Financials</title>
@@ -108,6 +114,7 @@ tr.t td {{ font-weight:800; border-top:2px solid {INK}; border-bottom:none; }}
  <table>{legend}</table>
  <h2 style="border-left:5px solid {BLUE}">Biggest balances to collect</h2>
  <table><tr><th>Customer</th><th>Rep</th><th class="n">Days</th><th class="n">Owed</th></tr>{top}</table>
+{war}
 <div class="check"><b>Check with Tabitha</b><ul>{checks}</ul></div>
 </div></div>
 <div class="outlook">

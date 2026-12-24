@@ -706,5 +706,33 @@
   "Crew pay is an estimate: 25% of the contract on jobs finishing. Jobs still in production add ~$209K later.",
   "Commission capped at 10% on 12 jobs where costs look incomplete (biggest: Charity Fahlstrom $19,459\u2192$5,047; Michael Fedder $14,740\u2192$8,529; Julie Tait $7,375\u2192$2,552). Enter remaining costs before final commission.",
   "Remove test job(s) from Invoicing in EaveSide: Chad Burnett TEST."
- ]
+ ],
+ "warranty": {
+  "week": {
+   "n": 3,
+   "amt": 2824.95
+  },
+  "mtd": {
+   "n": 6,
+   "amt": 3494.65
+  },
+  "ytd": {
+   "n": 94,
+   "amt": 115440.42
+  },
+  "top": [
+   {
+    "customer": "Mark & Brenda Kilgore",
+    "amt": 36972.17
+   },
+   {
+    "customer": "Robert Jones",
+    "amt": 21541.11
+   },
+   {
+    "customer": "Marcella Williams",
+    "amt": 14371.48
+   }
+  ]
+ }
 }

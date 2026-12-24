@@ -117,14 +117,29 @@ for c in closed_ok:
     rep[c['rep']]['m_gpc'] += c.get('gross_profit_after_commission') or 0; rep[c['rep']]['m_n'] += 1
 
 # margin leak: estimated GP (estimate budget) vs actual GP on closed jobs, from get_job_financials (closed_fin.json)
+# Only jobs MOVED TO CLOSED this week (EaveSide closed_on, last 7 days): by then all costs should be in and reconciled.
+# closed_week_fin.json (PULLS.md block 7) holds get_job_financials for those jobs; without it, the 90-day closed_fin.json is
+# filtered by installed date as a fallback.
+WK_A = TODAY - dt.timedelta(days=6)
+if os.path.exists(D + 'closed_week_fin.json'): fin_wk = json.load(open(D + 'closed_week_fin.json'))
+else: fin_wk = fin
+def closed_this_week(f):
+    d = f.get('closed_on') or f.get('date')
+    try: return d is not None and WK_A <= dt.date.fromisoformat(str(d)[:10]) <= TODAY
+    except ValueError: return False
+WK_LBL = f'{WK_A.month}/{WK_A.day}–{TODAY.month}/{TODAY.day}'
 LEAK, LEAK_SKIP = [], collections.Counter()
-for f in fin:
+NOT_ALL_IN = []
+for f in fin_wk:
+    if f.get('warranty'): continue
+    if not f.get('error') and not closed_this_week(f): continue
     if f.get('error'): LEAK_SKIP['lookup error'] += 1; continue
     rv = f.get('margin_revenue') or f.get('contract_amount') or 0
     bud = f.get('estimate_budget_costs') or 0
     act = f.get('margin_costs') if f.get('margin_costs') is not None else (f.get('total_costs') or 0)
     act -= selfgen(f)                                              # self-gen bonus is not a job cost
-    if f.get('cost_basis') != 'actual' or f.get('costs_incomplete'): LEAK_SKIP['costs not all actual'] += 1; continue
+    if f.get('cost_basis') != 'actual' or f.get('costs_incomplete'):
+        LEAK_SKIP['costs not all actual'] += 1; NOT_ALL_IN.append(f); continue
     if not (f.get('invoiced_total') or 0): LEAK_SKIP['no invoice recorded'] += 1; continue
     if rv <= 0: LEAK_SKIP['no revenue'] += 1; continue
     if bud <= 0: LEAK_SKIP['no estimate budget to compare'] += 1; continue
@@ -342,42 +357,31 @@ for i, r in enumerate(lb, 1):
     rows.append([i, E(short(r)), office(r), money(x['Month to date']), int(x['Month to date#']), money(x['Year to date']), int(x['Year to date#']), f'{round(100*mix)}% / {100-round(100*mix)}%'])
 out.append('<h2>Leaderboard — month to date</h2>' + table(['#', 'Rep', 'Office', 'MTD $', 'Jobs', 'YTD $', 'Jobs', 'YTD ins / retail'], rows, num=(0, 3, 4, 5, 6)))
 
-# ---------- margin leaks (company) ----------
+# ---------- jobs closed this week vs estimate (company) ----------
 def vcell(v): return f'<span class="red">+{money(v)}</span>' if v >= 1 else (f'<span class="grn">−{money(-v)}</span>' if v <= -1 else '—')
-if LEAK:
-    LS = [j for j in LEAK if j.get('rep') in SALES_SET]
+out.append(f'<div class="pb"></div><div class="band">Jobs closed this week ({WK_LBL}) — estimated vs actual margin</div>')
+LS = [j for j in LEAK if j.get('rep') in SALES_SET]
+if LS:
     n, ns = len(LS), sum(1 for j in LS if j['_slip'])
     rv = sum(j['_rev'] for j in LS); egp = sum(j['_egp'] for j in LS); agp = sum(j['_agp'] for j in LS)
     lost = sum(-j['_var'] for j in LS if j['_slip']); gain = sum(j['_var'] for j in LS if not j['_slip'])
-    mo, lo, oo = (sum(max(j[k], 0) for j in LS) for k in ('_mat', '_lab', '_oth'))
-    out.append('<div class="pb"></div><div class="band">Margin leaks — estimated vs actual gross profit</div>')
     out.append('<div class="kpis">' + ''.join(f'<div class="kpi"><div class="l">{a}</div><div class="v">{b}</div><div class="c">{c}</div></div>' for a, b, c in [
-        ('Jobs that slipped', f'{ns} of {n}', f'{round(100*ns/n) if n else 0}% of closed jobs (90d)'),
-        ('GP lost on those jobs', f'<span class="red">{money(lost, True)}</span>', f'{100*lost/rv:.1f}% of revenue · ≈ {money(lost*365/90, True)} a year at this pace'),
-        ('Estimated → actual margin', f'{100*egp/rv:.1f}% → {100*agp/rv:.1f}%', f'net {"+" if agp>=egp else "−"}{money(abs(agp-egp), True)} across all {n} jobs'),
-        ('Where the overruns were', f'{money(mo, True)} mat.', f'labor {money(lo, True)} · other {money(oo, True)}'),
-        ('Jobs that beat estimate', f'{n-ns}', f'+{money(gain, True)}')]) + '</div>')
-    out.append(f'<div class="box">Each closed job (installed and paid in the last 90 days, actual costs) is compared with its own EaveSide estimate budget. <b>Any job that finished under its estimated gross profit is a leak</b>, whatever the size. Every 1 point of margin on $15M of sales is $150,000 a year. The $400 self-gen bonus is not a job cost and is left out of all margin and GP figures ({sum(1 for j in LEAK if j["_sg"])} jobs).</div>')
-    rows = []
-    for o in OFFICES:
-        oj = [j for j in LS if office(j['rep']) == o]
-        if not oj: continue
-        orv = sum(j['_rev'] for j in oj); osl = [j for j in oj if j['_slip']]
-        rows.append([o, len(oj), len(osl), f'{100*sum(j["_egp"] for j in oj)/orv:.1f}%', f'{100*sum(j["_agp"] for j in oj)/orv:.1f}%', f'<span class="red">{money(sum(-j["_var"] for j in osl))}</span>' if osl else '—',
-                     money(sum(max(j['_mat'], 0) for j in oj)), money(sum(max(j['_lab'], 0) for j in oj)), money(sum(max(j['_oth'], 0) for j in oj))])
-    out.append('<h3>By office</h3>' + table(['Office', 'Jobs', 'Slipped', 'Est. margin', 'Actual margin', 'GP lost', 'Materials over', 'Labor over', 'Other costs'], rows, num=(1, 2, 3, 4, 5, 6, 7, 8)))
-    rows = []
-    for r in sorted([r for r in SALES if rep[r]['lk_n']], key=lambda r: -rep[r]['lk_leak']):
-        x = rep[r]
-        rows.append([E(short(r)), office(r), int(x['lk_n']), int(x['lk_slip']) or '—', f'{100*x["lk_egp"]/x["lk_rev"]:.1f}%', f'{100*x["lk_agp"]/x["lk_rev"]:.1f}%', f'<span class="red">{money(x["lk_leak"])}</span>' if x['lk_slip'] else '<span class="grn">held</span>', biggest(x)])
-    out.append('<h3>By rep (biggest leak first)</h3>' + table(['Rep', 'Office', 'Jobs', 'Slipped', 'Est. margin', 'Actual margin', 'GP lost', 'Overruns'], rows, num=(2, 3, 4, 5, 6)))
-    top = sorted([j for j in LS if j['_slip']], key=lambda j: j['_var'])[:15]
-    rows = [[f'<a href="{LINK}{j["job_id"]}">{E(j.get("customer_name") or "")}</a>' + (' <span class="amb">check estimate</span>' if j['_chk'] else ''), E(short(j['rep'])), (j.get('date') or '')[:10], money(j['_rev']), f'{j["_em"]:.1f}% → {j["_am"]:.1f}%', f'<span class="red">−{money(-j["_var"])}</span>', vcell(j['_mat']), vcell(j['_lab']), vcell(j['_oth'])] for j in top]
-    out.append('<h3>Biggest leaks (top 15 jobs)</h3>' + table(['Customer', 'Rep', 'Installed', 'Revenue', 'Est. → actual margin', 'GP lost', 'Materials', 'Labor', 'Other'], rows, num=(3, 5, 6, 7, 8)))
-    oth = [j for j in LEAK if j.get('rep') not in SALES_SET and j['_slip']]
-    out.append('<p class="small"><span class="amb">check estimate</span> = a materials or labor budget under 40% of what was actually spent. The estimate may have been built incomplete (missing line items) rather than the job running over; either way it is a pricing gap to fix.'
-               + (f' Not shown above: {len(oth)} slipped job(s) sold by people outside the sales team ({", ".join(sorted(set(short(j["rep"] or "no rep") for j in oth)))}), {money(sum(-j["_var"] for j in oth))} lost.' if oth else '') + '</p>')
-    if LEAK_SKIP: out.append('<p class="small">Not compared: ' + ', '.join(f'{v} {k}' for k, v in LEAK_SKIP.items()) + '. Materials / labor / other = actual minus estimate budget (positive = over budget; "other" is costs the estimate did not budget).</p>')
+        ('Jobs closed', f'{n}', money(rv, True) + ' revenue'),
+        ('Estimated → actual margin', f'{100*egp/rv:.1f}% → {100*agp/rv:.1f}%', f'net {"+" if agp>=egp else "−"}{money(abs(agp-egp), True)}'),
+        ('Margin leaks', f'<span class="{"red" if ns else "grn"}">{ns} of {n}</span>', f'{money(lost, True)} GP lost' if ns else 'none this week'),
+        ('Beat or held estimate', f'{n-ns}', f'+{money(gain, True)}')]) + '</div>')
+    rows = [[f'<a href="{LINK}{j["job_id"]}">{E(j.get("customer_name") or "")}</a>' + (' <span class="amb">check estimate</span>' if j['_chk'] else ''), E(short(j['rep'])), office(j['rep']), money(j['_rev']),
+             f'{j["_em"]:.1f}%', f'<span class="{"red" if j["_slip"] else "grn"}">{j["_am"]:.1f}%</span>',
+             (f'<span class="red">−{money(-j["_var"])}</span>' if j['_slip'] else f'<span class="grn">+{money(j["_var"])}</span>'), vcell(j['_mat']), vcell(j['_lab']), vcell(j['_oth'])]
+            for j in sorted(LS, key=lambda j: j['_var'])]
+    out.append('<h3>Every job closed this week (worst first)</h3>' + table(['Customer', 'Rep', 'Office', 'Revenue', 'Est. margin', 'Actual margin', 'GP vs estimate', 'Materials', 'Labor', 'Other'], rows, num=(3, 4, 5, 6, 7, 8, 9)))
+    out.append('<p class="small">Closed = moved to Closed in EaveSide this week, when all costs should be in and reconciled. Each job is compared with its own EaveSide estimate budget; <b>any job under its estimated gross profit is a leak</b> (red). Materials / labor / other = actual minus estimate budget (positive = over budget). <span class="amb">check estimate</span> = a materials or labor budget under 40% of actual: the estimate may be incomplete. The $400 self-gen bonus is not a job cost and is left out.</p>')
+else:
+    out.append('<p>No jobs with actual costs closed this week.</p>')
+oth = [j for j in LEAK if j.get('rep') not in SALES_SET]
+if oth: out.append(f'<p class="small">Also closed this week by people outside the sales team: {len(oth)} job(s), {sum(1 for j in oth if j["_slip"])} under estimate.</p>')
+if NOT_ALL_IN: out.append('<p class="red"><b>Closed this week without all actual costs in (reconcile before closing):</b> ' + ', '.join(f'<a href="{LINK}{f["job_id"]}">{E(f.get("customer_name") or "")}</a> ({E(short(f.get("rep") or "no rep"))})' for f in NOT_ALL_IN) + '</p>')
+if LEAK_SKIP: out.append('<p class="small">Closed this week but not compared: ' + ', '.join(f'{v} {k}' for k, v in LEAK_SKIP.items()) + '.</p>')
 
 # ---------- office overview + rep pages ----------
 OFFICE_HTML, REP_HTML, REP_HTML_MGR = {}, {}, {}
@@ -458,10 +462,10 @@ def auto_points(r):
     if m is not None and m < team_m - 7 and x['m_rev'] > 20000: bad.append(f'Margin {m:.0f}% on {int(x["m_n"])} closed jobs ({marg_c(x):.0f}% after commission) vs team {team_m:.0f}%. Review pricing and job costs on the jobs below.')
     if x['lk_slip']:
         em, am = 100 * x['lk_egp'] / x['lk_rev'], 100 * x['lk_agp'] / x['lk_rev']
-        bad.append(f'<b>{int(x["lk_slip"])} of {int(x["lk_n"])} closed jobs finished under their estimated gross profit: {money(x["lk_leak"])} lost</b> (estimated {em:.1f}% → actual {am:.1f}%). Overruns: {biggest(x)}.')
+        bad.append(f'<b>{int(x["lk_slip"])} of {int(x["lk_n"])} jobs closed this week finished under their estimated gross profit: {money(x["lk_leak"])} lost</b> (estimated {em:.1f}% → actual {am:.1f}%). Overruns: {biggest(x)}.')
         coach.append('Go job by job through the red margin-leak list below: was it priced short (measurements, waste, missing line items) or did production run over (materials, crew, extras)? Fix the estimate or the crew/supplier before the next one.')
         focus.append('Look at each job below that finished under your estimated profit. Check your measurements, waste factor and line items so your next estimate covers the real cost.')
-    elif x['lk_n'] >= 2: good.append(f'All {int(x["lk_n"])} closed jobs held or beat their estimated gross profit (+{money(x["lk_gain"])}).')
+    elif x['lk_n'] >= 2: good.append(f'All {int(x["lk_n"])} jobs closed this week held or beat their estimated gross profit (+{money(x["lk_gain"])}).')
     if x['jumbo']: bad.append(f'{int(x["jumbo"])} lead(s) valued at $1M+, likely a data error; verify.')
     if x['props'] and cr:
         coach.append(f'Pipeline: {int(x["props"])} open proposal(s) worth {money(x["props$"])}; at their close rate that\'s about {money(x["props$"]*cr/100)}. Ask which ones sign this month.')
@@ -492,7 +496,7 @@ for o in OFFICES:
                      f'{marg(x):.0f}% / {marg_c(x):.0f}%' if marg(x) is not None else '—', leak_cell(x), f'{int(x["props"])} · {money(x["props$"], True)}' if x['props'] else '—', stl_cell(x),
                      f'<span class="red">{money(x["ar_30$"], True)}</span>' if x['ar_30'] else '—', money(x['nsub$'], True) if x['nsub'] else '—',
                      f'<span class="{pct_cls(pfail(x))}">{nfail(x)}/{int(x["open"])}</span>' if x['open'] else '—', f'<span class="red">{int(x["noupdate"])}</span>' if x['noupdate'] else '—'])
-    ov.append('<h3>Rep scorecard</h3>' + table(['Rep', 'MTD', 'YTD', 'Close rate (90d)', 'Margin closed (pre / post comm.)', 'GP vs estimate (90d)', 'Open proposals', 'Speed to lead', 'AR 30+', 'Not submitted', 'Leads failing', 'Appts no update'], rows, num=(1, 2, 8, 9)))
+    ov.append('<h3>Rep scorecard</h3>' + table(['Rep', 'MTD', 'YTD', 'Close rate (90d)', 'Margin closed (pre / post comm.)', 'GP vs estimate (this week)', 'Open proposals', 'Speed to lead', 'AR 30+', 'Not submitted', 'Leads failing', 'Appts no update'], rows, num=(1, 2, 8, 9)))
     if T_OFF.get(o): ov.append('<h3>Office notes</h3>' + T_OFF[o])
 
     out.extend(ov); OFFICE_HTML[o] = list(ov)
@@ -533,10 +537,10 @@ for o in OFFICES:
             if sl_:
                 rows = [[f'<a href="{LINK}{j["job_id"]}">{E(j.get("customer_name") or "")}</a>' + (' <span class="amb">check estimate</span>' if j['_chk'] else ''), (j.get('date') or '')[:10], money(j['_rev']), f'{money(j["_egp"])} <span class="small">{j["_em"]:.1f}%</span>', f'{money(j["_agp"])} <span class="small">{j["_am"]:.1f}%</span>',
                          f'<span class="red">−{money(-j["_var"])}</span>', f'<span class="red">{j["_am"]-j["_em"]:+.1f}</span>', vcell(j['_mat']), vcell(j['_lab']), vcell(j['_oth'])] for j in sl_]
-                pg.append(f'<h3>Margin leaks: closed jobs that finished under estimated GP (last 90 days) — {money(x["lk_leak"])} lost</h3>' + table(['Customer', 'Installed', 'Revenue', 'Estimated GP', 'Actual GP', 'Lost', 'Pts', 'Materials', 'Labor', 'Other'], rows, num=(2, 3, 4, 5, 6, 7, 8, 9))
-                          + (f'<p class="small">{len(held)} other closed job(s) held or beat the estimate (+{money(sum(j["_var"] for j in held))}). Materials / labor / other = actual minus estimate budget; positive = over budget.</p>'))
+                pg.append(f'<h3>Margin leaks this week: jobs closed {WK_LBL} under estimated GP — {money(x["lk_leak"])} lost</h3>' + table(['Customer', 'Installed', 'Revenue', 'Estimated GP', 'Actual GP', 'Lost', 'Pts', 'Materials', 'Labor', 'Other'], rows, num=(2, 3, 4, 5, 6, 7, 8, 9))
+                          + (f'<p class="small">{len(held)} other job(s) closed this week held or beat the estimate (+{money(sum(j["_var"] for j in held))}). Materials / labor / other = actual minus estimate budget; positive = over budget.</p>'))
             else:
-                pg.append(f'<p class="grn">Margin check: all {len(lj)} closed jobs in the last 90 days held or beat their estimated gross profit (+{money(sum(j["_var"] for j in lj))}).</p>')
+                pg.append(f'<p class="grn">Margin check: all {len(lj)} jobs closed this week held or beat their estimated gross profit (+{money(sum(j["_var"] for j in lj))}).</p>')
         lowm = sorted([c for c in closed_ok if c['rep'] == r and c['_m'] < 30], key=lambda c: c['_m'])
         if lowm:
             rows = [[f'<a href="{LINK}{c["job_id"]}">{E(c.get("customer_name") or "")}</a>', (c.get('date') or '')[:10], money(c.get('net_revenue') or c.get('contract_amount')), money(c.get('gross_profit')),

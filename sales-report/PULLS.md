@@ -49,7 +49,10 @@ Write an array of `{job_id, customer_name, city, appt_date, appt_time, appt_titl
 ## 6. closed_fin.json (margin leaks: estimated vs actual GP; runs after block 1)
 The $400 self-gen bonus is not a job cost. If a job's notes show a self-gen exclusion, add `selfgen: 400` to that row. Otherwise report.py treats other costs of exactly $400 as the self-gen and takes it out of costs.
 For every job in `closed_profit.json` with cost_basis == "actual", call `get_job_financials` job_id=<id> (read-only). Split the jobs across about 4 parallel subagents; each writes its part with python and reports counts only. Keep these fields from each result, merged with the job's {job_id, job_number, customer_name, rep, date} from closed_profit.json: contract_amount, margin_revenue, margin_costs, material_cost, material_actual, labor_cost, crew_pay_total, additional_costs, total_costs, recorded_costs, estimate_budget_costs, cost_parts, gross_profit, margin_pct, cost_basis, costs_incomplete, cost_data_known, actual_cost_data_known, commission_projected, gross_profit_after_commission, invoiced_total, collected_total. If a call errors, write {"job_id": ..., "error": "..."} for it. Combine into `closed_fin.json` (an array); the count must equal the number of actual-cost jobs.
-report.py compares each job's actual gross profit with its estimate budget (estimated GP = revenue − estimate_budget_costs). ANY job that finished under its estimated GP is a margin leak (George's rule: flag every slip). It adds a company "Margin leaks" page, a "GP vs estimate" scorecard column, and a red margin-leak table plus a coaching item on each rep's page. If closed_fin.json is missing, those parts are skipped.
+report.py compares each job's actual gross profit with its estimate budget (estimated GP = revenue − estimate_budget_costs). ANY job that finished under its estimated GP is a margin leak (George's rule: flag every slip). The margin pages show only jobs MOVED TO CLOSED THIS WEEK (block 7). It adds a company "Jobs closed this week" page listing every one of those jobs against its estimated margin, a "GP vs estimate" scorecard column, and a red margin-leak table plus a coaching item on each rep's page. If closed_fin.json is missing, those parts are skipped.
+
+## 7. closed_week_fin.json (jobs moved to Closed this week)
+Call `list_jobs` pipeline="closed" closed_from=<TODAY−6> closed_to=TODAY limit=200 (page with next_offset). For every job, call `get_job_financials` job_id=<id> (read-only) and keep the same fields as block 6, merged with {job_id, job_number, customer_name, rep, closed_on, work_type, warranty: true if work_type contains "warranty"}. Write `closed_week_fin.json` as an array; the count must equal list_jobs `total`. report.py compares every non-warranty job with its estimated margin and lists any job that was closed without all actual costs in.
 
 ## Talking points: talk.json (written by the run, optional)
 Format:
@@ -89,7 +92,7 @@ Window: the previous business day. On Monday it covers Friday through Sunday.
 
 ## Monthly ranking (rank.py)
 AS_OF = the last day of the previous month.
-1. Run the 6 pull blocks above, then `python3 report.py <data_dir> <AS_OF>`. It writes rep_metrics.json and reps/manifest.json as of AS_OF.
+1. Run the 7 pull blocks above, then `python3 report.py <data_dir> <AS_OF>`. It writes rep_metrics.json and reps/manifest.json as of AS_OF.
 2. Closed jobs year to date: call `list_sold_jobs` date="installed" payment="paid" include_profit=true from Jan 1 of AS_OF's year to AS_OF, split into windows of at most 3 months. Each call caps at 300 jobs: split further if one hits 300. Write the combined jobs, deduped by job_id, to `closed_ytd.json`.
 3. Optionally write `rank_notes.json` as `{"<rep>": "why"}`, a specific one-line reason per rep. Otherwise rank.py writes one from the numbers.
 4. Run `python3 sales-report/rank.py <data_dir> <AS_OF>` and render `Rep-Ranking-<AS_OF>.html` with pdf.js.
