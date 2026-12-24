@@ -1,0 +1,356 @@
+{
+ "as_of": "Thu 12/24/2026",
+ "cash": {
+  "sweep": 479735.95,
+  "checking": 207836.41,
+  "checking_sweep_total": 687572.36,
+  "undeposited": 25001.0
+ },
+ "cards": [
+  {
+   "name": "AMEX Plum",
+   "bal": 152262.8
+  },
+  {
+   "name": "Home Depot card",
+   "bal": 16380.54
+  },
+  {
+   "name": "Arvest Visa",
+   "bal": 1313.42
+  }
+ ],
+ "ap": {
+  "abc": {
+   "due_now": 309218.03,
+   "later": 331148.59,
+   "credits": -17180.88,
+   "net": 623185.74,
+   "note": "ABC: 90 bills due 12/26\u201312/31 (most on 12/28); 84 bills due 1/13\u20131/28. Credits are open ABC credit memos not yet applied."
+  },
+  "qxo": {
+   "due_now": 0,
+   "later": 5628.81,
+   "credits": -1886.29,
+   "net": 3742.52
+  },
+  "others": [
+   {
+    "name": "Arkansas West Metal",
+    "due_now": 0,
+    "later": 9852.82,
+    "credits": 0,
+    "net": 9852.82
+   },
+   {
+    "name": "Spec Building Materials",
+    "due_now": 8706.22,
+    "later": 378.6,
+    "credits": 0,
+    "net": 9084.82
+   }
+  ],
+  "total": 637440.75
+ },
+ "out": {
+  "through": "Sun 1/10",
+  "rows": [
+   {
+    "what": "ABC Supply bills (90)",
+    "when": "12/26\u201312/31",
+    "amt": 309218.03
+   },
+   {
+    "what": "Other bills (health $13.8K, rent $10.8K, AWM, Spec)",
+    "when": "12/31\u20131/10",
+    "amt": 44149.76
+   },
+   {
+    "what": "Payroll 1/1 + 1/8 (last run $30.2K each)",
+    "when": "1/1, 1/8",
+    "amt": 60335.56
+   },
+   {
+    "what": "AMEX statement (bal. $152.3K)",
+    "when": "?",
+    "amt": null
+   },
+   {
+    "what": "Truck/building/SBA loan payments",
+    "when": "?",
+    "amt": null
+   }
+  ]
+ },
+ "rtc": {
+  "count": 66,
+  "total": 501014.56,
+  "buckets": {
+   "<=30": [
+    8,
+    18128.21
+   ],
+   "31-60": [
+    6,
+    69271.2
+   ],
+   "61-90": [
+    9,
+    92333.44000000002
+   ],
+   ">90": [
+    23,
+    207379.44000000003
+   ],
+   "unknown": [
+    20,
+    113902.27
+   ]
+  },
+  "ins_count": 33,
+  "ins_total": 320630.03,
+  "top": [
+   {
+    "job": "JOB-10187",
+    "customer": "Michelle & Ted Parker ",
+    "rep": "Randall Blundell",
+    "ins": true,
+    "days": 49,
+    "bal": 30922.15
+   },
+   {
+    "job": "JOB-10106",
+    "customer": "Todd Millard",
+    "rep": "Randall Blundell",
+    "ins": false,
+    "days": 79,
+    "bal": 29341.97
+   },
+   {
+    "job": "5720",
+    "customer": "Russell Bell",
+    "rep": "Mike Youngblood",
+    "ins": true,
+    "days": null,
+    "bal": 28640.3
+   },
+   {
+    "job": "JOB-10071",
+    "customer": "Denise & Dave Kieffer",
+    "rep": "Marty Rangel",
+    "ins": true,
+    "days": 97,
+    "bal": 28201.95
+   },
+   {
+    "job": "JOB-10096",
+    "customer": "Donna Hiatt",
+    "rep": "Jack Overesch",
+    "ins": true,
+    "days": 92,
+    "bal": 26289.84
+   },
+   {
+    "job": "JOB-10199",
+    "customer": "Gary Cody",
+    "rep": "Ricky Davis Jr.",
+    "ins": true,
+    "days": 38,
+    "bal": 25982.78
+   },
+   {
+    "job": "5969",
+    "customer": "Joe Neptune",
+    "rep": "Anthony Dominguez",
+    "ins": false,
+    "days": 127,
+    "bal": 23750
+   },
+   {
+    "job": "JOB-10167",
+    "customer": "James Graves ",
+    "rep": "Preston Golden",
+    "ins": false,
+    "days": 62,
+    "bal": 20000
+   },
+   {
+    "job": "6001",
+    "customer": "Hills of Monticello",
+    "rep": "Ricky Davis Jr.",
+    "ins": true,
+    "days": 156,
+    "bal": 19835.35
+   },
+   {
+    "job": "6095",
+    "customer": "Kyle Viet",
+    "rep": "Preston Golden",
+    "ins": false,
+    "days": 137,
+    "bal": 17817.65
+   },
+   {
+    "job": "5758",
+    "customer": "Jay & Keilah Kelner",
+    "rep": "Randall Blundell",
+    "ins": true,
+    "days": null,
+    "bal": 14719.26
+   },
+   {
+    "job": "JOB-10112",
+    "customer": "Mary Ann Zachary",
+    "rep": "David Ward",
+    "ins": true,
+    "days": 79,
+    "bal": 13104.83
+   }
+  ]
+ },
+ "wip": [
+  {
+   "job": "JOB-10364",
+   "customer": "Doug Dockhorn",
+   "stage": "Production",
+   "contract": 57229.25,
+   "collected": 0,
+   "left_to_bill": 57229.25,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10225",
+   "customer": "Santa Fe Towers",
+   "stage": "Production",
+   "contract": 503300,
+   "collected": 250000,
+   "left_to_bill": 253300,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10220",
+   "customer": "Betty Willis",
+   "stage": "Production",
+   "contract": 22144.9,
+   "collected": 16883.32,
+   "left_to_bill": 5261.58,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10219",
+   "customer": "Kevin Mills",
+   "stage": "Wrapping up",
+   "contract": 17041.08,
+   "collected": 0,
+   "left_to_bill": 17041.08,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10177",
+   "customer": "Julie Tait",
+   "stage": "Wrapping up",
+   "contract": 25517.37,
+   "collected": 0,
+   "left_to_bill": 25517.37,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10178",
+   "customer": "Julie Tait repair",
+   "stage": "Wrapping up",
+   "contract": 2598.72,
+   "collected": 0,
+   "left_to_bill": 2598.72,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10183",
+   "customer": "Plesanton Water Treatment",
+   "stage": "Production",
+   "contract": 88059.56,
+   "collected": 0,
+   "left_to_bill": 88059.56,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10120",
+   "customer": "Jeff Howard",
+   "stage": "Production",
+   "contract": 128130,
+   "collected": 64000,
+   "left_to_bill": 64130,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10043",
+   "customer": "Charity Fahlstrom",
+   "stage": "Wrapping up",
+   "contract": 50470.24,
+   "collected": 0,
+   "left_to_bill": 50470.24,
+   "balance_due": 0
+  },
+  {
+   "job": "6110",
+   "customer": "John Varvl",
+   "stage": "Wrapping up",
+   "contract": 29861.96,
+   "collected": 19159.34,
+   "left_to_bill": 10702.62,
+   "balance_due": 0
+  },
+  {
+   "job": "5994",
+   "customer": "Russell Black",
+   "stage": "Wrapping up",
+   "contract": 58463.99,
+   "collected": 19000,
+   "left_to_bill": 39463.99,
+   "balance_due": 0
+  },
+  {
+   "job": "JOB-10229",
+   "customer": "Neal Scherzinger",
+   "stage": "Production",
+   "contract": 36233.91,
+   "collected": 0,
+   "left_to_bill": 36233.91,
+   "balance_due": 0
+  },
+  {
+   "job": "5604",
+   "customer": "Don Brown",
+   "stage": "Wrapping up",
+   "contract": 20000,
+   "collected": 0,
+   "left_to_bill": 20000,
+   "balance_due": 0
+  },
+  {
+   "job": "5628",
+   "customer": "Michael Fedder",
+   "stage": "Wrapping up",
+   "contract": 85291,
+   "collected": 68000,
+   "left_to_bill": 17291,
+   "balance_due": 0
+  }
+ ],
+ "last_report": {
+  "bank": 312000,
+  "amex": 139000,
+  "abc_due": 484322.77,
+  "abc_total": 612706.77,
+  "qxo_due": 7561.6,
+  "qxo_total": 21529.59
+ },
+ "notes": [
+  "Bank is the QuickBooks book balance; checking sweeps into 3923, so the two are shown once as one total. Jami last reported $312K; QB shows $688K. Tabitha: confirm against the Arvest balance (uncleared checks? sweep posted twice?).",
+  "QuickBooks A/R report totals $631.7K but the balance sheet A/R is $216.3K. One of them is off. Tabitha to check.",
+  "QXO balance is $3.7K in QB vs $21.5K on Jami\u2019s report: confirm QXO bills are all entered.",
+  "Payroll: QB\u2019s last run (paid 12/25) was $30.2K gross for 9 people (mostly commission); 45 are on the schedule. Crew pay may run elsewhere. Tabitha to give the real weekly number.",
+  "Money already collected without an invoice: Fedder $68K, Howard $64K, Black $19K, Willis $16.9K. \"Still owed\" uses contract minus collected.",
+  "Plesanton Water Treatment has no contract amount in EaveSide; used the $88.1K estimate. Santa Fe Towers: $253.3K left after the $250K draw.",
+  "Ready-to-collect excludes test jobs; 1 job (Chad Burnett TEST, $1.1M value) sits in Invoicing and should be removed."
+ ]
+}
